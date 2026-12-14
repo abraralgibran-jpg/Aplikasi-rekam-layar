@@ -1,0 +1,382 @@
+package id.rekamlayar.app
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Build
+import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.min
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CollectionScreen(refresh: Int, toast: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var tab by rememberSaveable { mutableStateOf(0) }
+    var all by remember { mutableStateOf(emptyMap<Kind, List<Item>>()) }
+    var bump by remember { mutableIntStateOf(0) }
+    var pick by remember { mutableStateOf<String?>(null) } // edit | trim | audio
+    var trim by remember { mutableStateOf<Item?>(null) }
+    var ask by remember { mutableStateOf<Item?>(null) }
+    val kinds = listOf(Kind.VIDEO, Kind.IMAGE, Kind.AUDIO)
+    val names = listOf("video", "gambar", "audio")
+
+    LaunchedEffect(refresh, bump) {
+        all = withContext(Dispatchers.IO) { Kind.values().associateWith { MediaRepo.list(ctx, it) } }
+    }
+    val delLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { bump++ }
+    val shown = all[kinds[tab]].orEmpty()
+    val vids = all[Kind.VIDEO].orEmpty()
+
+    fun delete(m: Item) {
+        try {
+            MediaRepo.delete(ctx, m.uri)
+            bump++
+        } catch (e: SecurityException) {
+            // file bukan milik instalasi ini (mis. setelah install ulang): minta izin hapus ke sistem
+            if (Build.VERSION.SDK_INT >= 30) {
+                val sender = MediaStore.createDeleteRequest(ctx.contentResolver, listOf(m.uri)).intentSender
+                delLauncher.launch(IntentSenderRequest.Builder(sender).build())
+            } else {
+                toast("Tidak bisa menghapus file ini")
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Text(
+            "Koleksi", Modifier.padding(top = 20.dp, bottom = 16.dp),
+            fontSize = 28.sp, fontWeight = FontWeight.Bold, color = pal.fg,
+        )
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            QuickCard(Icons.Outlined.Edit, "Edit Video") { pick = "edit" }
+            QuickCard(Icons.Outlined.ContentCut, "Pangkas Video") { pick = "trim" }
+            QuickCard(Icons.Outlined.Audiotrack, "Konversi Video ke Audio (M4A)") { pick = "audio" }
+        }
+        Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(26.dp)) {
+            listOf("Video", "Gambar", "Audio").forEachIndexed { i, t ->
+                Column(
+                    Modifier
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { tab = i }
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        t, fontSize = 19.sp,
+                        fontWeight = if (i == tab) FontWeight.Bold else FontWeight.Medium,
+                        color = if (i == tab) pal.fg else pal.mut,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Box(
+                        Modifier.width(26.dp).height(3.dp).clip(CircleShape)
+                            .background(if (i == tab) Accent else Color.Transparent),
+                    )
+                }
+            }
+        }
+        if (shown.isEmpty()) {
+            Text(
+                "Belum ada ${names[tab]}.", Modifier.fillMaxWidth().padding(vertical = 56.dp),
+                color = pal.mut, textAlign = TextAlign.Center,
+            )
+        } else {
+            LazyColumn(Modifier.weight(1f)) {
+                shown.groupBy { dayText(it.sec) }.forEach { (day, list) ->
+                    item(key = "h$day") {
+                        Text(
+                            day, Modifier.padding(top = 20.dp, bottom = 10.dp),
+                            fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = pal.fg,
+                        )
+                    }
+                    items(list, key = { it.uri.toString() }) { m ->
+                        ItemRow(m, onTrim = { trim = m }, onDelete = { ask = m })
+                    }
+                }
+            }
+        }
+    }
+
+    pick?.let { mode ->
+        PickDialog(
+            title = when (mode) {
+                "trim" -> "Pangkas video"
+                "audio" -> "Ambil audio dari video"
+                else -> "Edit video"
+            },
+            list = vids,
+            onDismiss = { pick = null },
+        ) { m ->
+            pick = null
+            when (mode) {
+                "trim" -> { trim = m }
+                "audio" -> {
+                    scope.launch {
+                        toast("Memproses…")
+                        val r = withContext(Dispatchers.IO) { runCatching { VideoTools.extractAudio(ctx, m.uri) } }
+                        toast(if (r.isSuccess) "Audio tersimpan di tab Audio" else (r.exceptionOrNull()?.message ?: "Gagal"))
+                        bump++
+                    }
+                }
+                else -> {
+                    val i = Intent(Intent.ACTION_EDIT).setDataAndType(m.uri, "video/*")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    runCatching { ctx.startActivity(Intent.createChooser(i, "Edit dengan")) }
+                        .onFailure { toast("Tidak ada aplikasi editor video") }
+                }
+            }
+        }
+    }
+
+    trim?.let { m ->
+        TrimDialog(m, onDismiss = { trim = null }) { msg -> trim = null; toast(msg); bump++ }
+    }
+
+    ask?.let { m ->
+        AlertDialog(
+            onDismissRequest = { ask = null },
+            containerColor = pal.card,
+            title = { Text("Hapus file?", color = pal.fg) },
+            text = { Text(m.name, color = pal.mut) },
+            confirmButton = { TextButton(onClick = { ask = null; delete(m) }) { Text("Hapus", color = Accent) } },
+            dismissButton = { TextButton(onClick = { ask = null }) { Text("Batal", color = pal.mut) } },
+        )
+    }
+}
+
+@Composable
+fun QuickCard(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .shadow(2.dp, RoundedCornerShape(20.dp), clip = false)
+            .clip(RoundedCornerShape(20.dp))
+            .background(pal.card)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 16.dp)
+            .widthIn(min = 92.dp, max = 150.dp),
+    ) {
+        Icon(icon, null, Modifier.size(28.dp), tint = pal.fg)
+        Spacer(Modifier.height(12.dp))
+        Text(label, fontSize = 14.sp, color = pal.fg)
+    }
+}
+
+@Composable
+fun ItemRow(m: Item, onTrim: () -> Unit, onDelete: () -> Unit) {
+    val ctx = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
+        Thumb(m)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                m.name.substringBeforeLast('.'), fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                color = pal.fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(metaText(m), fontSize = 13.5.sp, lineHeight = 20.sp, color = pal.mut)
+        }
+        Column(
+            Modifier.height(82.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Box {
+                IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Filled.MoreVert, "Menu", tint = pal.mut)
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(if (m.kind == Kind.IMAGE) "Buka" else "Putar") },
+                        onClick = { menu = false; openItem(ctx, m) },
+                    )
+                    if (m.kind == Kind.VIDEO) {
+                        DropdownMenuItem(text = { Text("Pangkas") }, onClick = { menu = false; onTrim() })
+                    }
+                    DropdownMenuItem(text = { Text("Bagikan") }, onClick = { menu = false; shareItem(ctx, m) })
+                    DropdownMenuItem(text = { Text("Hapus") }, onClick = { menu = false; onDelete() })
+                }
+            }
+            Row {
+                if (m.kind == Kind.VIDEO) {
+                    IconButton(onClick = onTrim, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Outlined.ContentCut, "Pangkas", tint = pal.fg)
+                    }
+                }
+                IconButton(onClick = { shareItem(ctx, m) }, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Outlined.Share, "Bagikan", tint = pal.fg)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun Thumb(m: Item) {
+    val ctx = LocalContext.current
+    val bmp by produceState<Bitmap?>(null, m.uri) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { ctx.contentResolver.loadThumbnail(m.uri, android.util.Size(256, 256), null) }.getOrNull()
+        }
+    }
+    Box(
+        Modifier.size(82.dp).clip(RoundedCornerShape(14.dp)).background(pal.gray),
+        contentAlignment = Alignment.Center,
+    ) {
+        val b = bmp
+        if (b != null) {
+            Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else if (m.kind == Kind.AUDIO) {
+            Icon(Icons.Outlined.Audiotrack, null, tint = pal.mut)
+        }
+        if (m.kind != Kind.IMAGE) {
+            Text(
+                mmss((m.durMs / 1000).toInt()),
+                Modifier.align(Alignment.BottomStart).padding(6.dp, 4.dp),
+                fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
+                style = TextStyle(shadow = Shadow(Color.Black, blurRadius = 4f)),
+            )
+        }
+    }
+}
+
+@Composable
+fun PickDialog(title: String, list: List<Item>, onDismiss: () -> Unit, onPick: (Item) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = pal.card,
+        title = { Text(title, color = pal.fg) },
+        text = {
+            if (list.isEmpty()) {
+                Text("Belum ada video. Rekam dulu di tab Rekam.", color = pal.mut)
+            } else {
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(list, key = { it.uri.toString() }) { m ->
+                        Text(
+                            m.name.substringBeforeLast('.') + "   ·   " + mmss((m.durMs / 1000).toInt()),
+                            Modifier.fillMaxWidth().clickable { onPick(m) }.padding(vertical = 12.dp),
+                            color = pal.fg,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal", color = pal.mut) } },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TrimDialog(m: Item, onDismiss: () -> Unit, onDone: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val dur = m.durMs.coerceAtLeast(1000L).toFloat()
+    var r by remember { mutableStateOf(0f..dur) }
+    var busy by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        containerColor = pal.card,
+        title = { Text("Pangkas Video", color = pal.fg) },
+        text = {
+            Column {
+                Text(m.name.substringBeforeLast('.'), fontSize = 14.sp, color = pal.mut)
+                Text(
+                    mmss((r.start / 1000).toInt()) + " – " + mmss((r.endInclusive / 1000).toInt()),
+                    Modifier.padding(top = 8.dp), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = pal.fg,
+                )
+                RangeSlider(
+                    value = r, onValueChange = { r = it }, valueRange = 0f..dur,
+                    colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent),
+                )
+                Text(
+                    "Dipotong tanpa encode ulang: cepat dan kualitas tetap. Titik potong bergeser ke keyframe terdekat.",
+                    fontSize = 12.sp, color = pal.mut,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !busy,
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        val res = withContext(Dispatchers.IO) {
+                            runCatching { VideoTools.trim(ctx, m.uri, r.start.toLong(), r.endInclusive.toLong()) }
+                        }
+                        onDone(if (res.isSuccess) "Hasil pangkas tersimpan" else (res.exceptionOrNull()?.message ?: "Gagal memangkas"))
+                    }
+                },
+            ) { Text(if (busy) "Memproses…" else "Pangkas", color = Accent) }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Batal", color = pal.mut) } },
+    )
+}
+
+fun metaText(m: Item): String {
+    val s = sizeText(m.size)
+    return when (m.kind) {
+        Kind.VIDEO -> {
+            val q = if (m.w > 0 && m.h > 0) {
+                "${min(m.w, m.h)}P (" + (if (m.h >= m.w) "Potret" else "Lanskap") + ")"
+            } else "Video"
+            q + "\n" + s
+        }
+        Kind.IMAGE -> "${m.w}×${m.h}\n$s"
+        Kind.AUDIO -> "Audio M4A\n$s"
+    }
+}
+
+fun openItem(ctx: Context, m: Item) {
+    val i = Intent(Intent.ACTION_VIEW).setDataAndType(m.uri, m.kind.mime)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { ctx.startActivity(i) }
+}
+
+fun shareItem(ctx: Context, m: Item) {
+    val i = Intent(Intent.ACTION_SEND).setType(m.kind.mime)
+        .putExtra(Intent.EXTRA_STREAM, m.uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    runCatching { ctx.startActivity(Intent.createChooser(i, "Bagikan").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
