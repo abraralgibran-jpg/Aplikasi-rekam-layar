@@ -41,9 +41,9 @@ fun PickSheet(kind: String, p: Prefs, onClose: () -> Unit, onCustom: () -> Unit)
                 "q" -> {
                     Text("Pilih Kualitas", Modifier.padding(bottom = 8.dp), fontSize = 15.sp, color = pal.fg)
                     PRESETS.forEach { pr ->
-                        OptLine(pr.label, pr.spec, pr.note, p.quality == pr.key) { p.setQuality(pr.key); onClose() }
+                        OptLine(pr.label, pr.spec, pr.note, p.updateQuality == pr.key) { p.setQuality(pr.key); onClose() }
                     }
-                    OptLine("Mode Kustom", null, null, p.quality == "custom", onTune = onCustom) {
+                    OptLine("Mode Kustom", null, null, p.apdateQuality == "custom", onTune = onCustom) {
                         p.setQuality("custom"); onClose()
                     }
                     Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(1.dp).background(pal.line))
@@ -55,7 +55,7 @@ fun PickSheet(kind: String, p: Prefs, onClose: () -> Unit, onCustom: () -> Unit)
                 "a" -> {
                     Text("Sumber Audio", Modifier.padding(bottom = 8.dp), fontSize = 15.sp, color = pal.fg)
                     AUDIO_OPTS.forEach { o ->
-                        OptLine(o.second, null, null, p.audio == o.first) { p.setAudio(o.first); onClose() }
+                        OptLine(o.second, null, null, p.apdateAudio == o.first) { p.apdateAudio(o.first); onClose() }
                     }
                     Text(
                         "Audio Perangkat butuh Android 10+. Pemutar tertentu (mis. aplikasi yang memblokir perekaman) bisa menghasilkan video tanpa suara.",
@@ -128,7 +128,7 @@ fun CustomDialog(p: Prefs, onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(onClick = { p.setCustom(res, fps, mb.toInt()); p.setQuality("custom"); onDismiss() }) {
+            TextButton(onClick = { p.setCustom(res, fps, mb.toInt()); p.updateQuality("custom"); onDismiss() }) {
                 Text("Simpan", color = Accent)
             }
         },
