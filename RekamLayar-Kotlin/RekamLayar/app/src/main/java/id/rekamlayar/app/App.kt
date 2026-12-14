@@ -54,7 +54,7 @@ fun App(act: ComponentActivity) {
     }
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) {
-            p.setNotif(true)
+            p.updateNotif(true)
             notifOn = true
             QuickPanel.show(act)
         } else {
@@ -74,11 +74,11 @@ fun App(act: ComponentActivity) {
 
     fun toggleNotif() {
         if (notifOn) {
-            p.setNotif(false)
+            p.apdateNotif(false)
             notifOn = false
             QuickPanel.hide(act)
         } else if (notifGranted(act)) {
-            p.setNotif(true)
+            p.updateNotif(true)
             notifOn = true
             QuickPanel.show(act)
         } else {
@@ -96,7 +96,7 @@ fun App(act: ComponentActivity) {
             )
             toast("Izinkan \"Tampil di atas aplikasi lain\", lalu aktifkan lagi")
         } else {
-            p.setBall(on)
+            p.apdateBall(on)
         }
     }
 
