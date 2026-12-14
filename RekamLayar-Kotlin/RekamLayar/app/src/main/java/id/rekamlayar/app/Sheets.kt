@@ -41,10 +41,10 @@ fun PickSheet(kind: String, p: Prefs, onClose: () -> Unit, onCustom: () -> Unit)
                 "q" -> {
                     Text("Pilih Kualitas", Modifier.padding(bottom = 8.dp), fontSize = 15.sp, color = pal.fg)
                     PRESETS.forEach { pr ->
-                        OptLine(pr.label, pr.spec, pr.note, p.updateQuality == pr.key) { p.setQuality(pr.key); onClose() }
+                        OptLine(pr.label, pr.spec, pr.note, p.quality == pr.key) { p.saveQuality(pr.key); onClose() }
                     }
-                    OptLine("Mode Kustom", null, null, p.apdateQuality == "custom", onTune = onCustom) {
-                        p.setQuality("custom"); onClose()
+                    OptLine("Mode Kustom", null, null, p.quality == "custom", onTune = onCustom) {
+                        p.saveQuality("custom"); onClose()
                     }
                     Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(1.dp).background(pal.line))
                     Text(
@@ -55,7 +55,7 @@ fun PickSheet(kind: String, p: Prefs, onClose: () -> Unit, onCustom: () -> Unit)
                 "a" -> {
                     Text("Sumber Audio", Modifier.padding(bottom = 8.dp), fontSize = 15.sp, color = pal.fg)
                     AUDIO_OPTS.forEach { o ->
-                        OptLine(o.second, null, null, p.apdateAudio == o.first) { p.apdateAudio(o.first); onClose() }
+                        OptLine(o.second, null, null, p.audio == o.first) { p.saveAudio(o.first); onClose() }
                     }
                     Text(
                         "Audio Perangkat butuh Android 10+. Pemutar tertentu (mis. aplikasi yang memblokir perekaman) bisa menghasilkan video tanpa suara.",
@@ -65,7 +65,7 @@ fun PickSheet(kind: String, p: Prefs, onClose: () -> Unit, onCustom: () -> Unit)
                 else -> {
                     Text("Orientasi", Modifier.padding(bottom = 8.dp), fontSize = 15.sp, color = pal.fg)
                     ORIENT_OPTS.forEach { o ->
-                        OptLine(o.second, null, null, p.orient == o.first) { p.setOrient(o.first); onClose() }
+                        OptLine(o.second, null, null, p.orient == o.first) { p.saveOrient(o.first); onClose() }
                     }
                     Text(
                         "Pilih Potret atau Lanskap sesuai posisi layar saat merekam. Kalau tidak sesuai, video punya bar hitam di sisinya. Adaptif mengikuti posisi layar saat rekaman dimulai.",
@@ -128,7 +128,7 @@ fun CustomDialog(p: Prefs, onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            TextButton(onClick = { p.setCustom(res, fps, mb.toInt()); p.updateQuality("custom"); onDismiss() }) {
+            TextButton(onClick = { p.setCustom(res, fps, mb.toInt()); p.saveQuality("custom"); onDismiss() }) {
                 Text("Simpan", color = Accent)
             }
         },
