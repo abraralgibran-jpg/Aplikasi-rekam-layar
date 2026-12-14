@@ -11,19 +11,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
 
+    env:
+      PROJECT_DIR: RekamLayar-Kotlin/RekamLayar
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      # Cari folder proyek otomatis (bisa di root repo atau di dalam folder RekamLayar/)
-      - name: Detect project directory
-        id: proj
-        run: |
-          f=$(find . -maxdepth 3 -name settings.gradle.kts -not -path '*/node_modules/*' | head -n 1)
-          if [ -z "$f" ]; then echo "settings.gradle.kts tidak ditemukan"; exit 1; fi
-          dir=$(dirname "$f")
-          echo "dir=$dir" >> "$GITHUB_OUTPUT"
-          echo "Project dir: $dir"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -36,20 +29,20 @@ jobs:
         with:
           packages: "platform-tools platforms;android-35 build-tools;35.0.0"
 
-      # Proyek ini tidak punya gradlew / gradle-wrapper.jar,
+      # Proyek tidak punya gradlew / gradle-wrapper.jar,
       # jadi Gradle 8.9 dipasang langsung (sesuai gradle-wrapper.properties).
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8,9'
+          gradle-version: '8.9'
 
       - name: Build debug APK
-        working-directory: ${{ steps.proj.outputs.dir }}
+        working-directory: ${{ env.PROJECT_DIR }}
         run: gradle assembleDebug --stacktrace --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: RekamLayar-debug-apk
-          path: ${{ steps.proj.outputs.dir }}/app/build/outputs/apk/debug/*.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
