@@ -66,42 +66,17 @@ class Prefs(ctx: Context) {
     var cMbps by mutableIntStateOf(sp.getInt("cMbps", 8))
         private set
 
-    val qualityLabel: String
-        get() = PRESETS.firstOrNull { it.key == quality }?.label ?: "Kustom"
-    val audioLabel: String
-        get() = AUDIO_OPTS.firstOrNull { it.first == audio }?.second ?: audio
-    val orientLabel: String
-        get() = ORIENT_OPTS.firstOrNull { it.first == orient }?.second ?: orient
+    val qualityLabel: String get() = PRESETS.firstOrNull { it.key == quality }?.label ?: "Kustom"
+    val audioLabel: String get() = AUDIO_OPTS.firstOrNull { it.first == audio }?.second ?: audio
+    val orientLabel: String get() = ORIENT_OPTS.firstOrNull { it.first == orient }?.second ?: orient
 
-    fun updateQuality(v: String) {
-        quality = v
-        sp.edit().putString("quality", v).apply()
-    }
-
-    fun updateAudio(v: String) {
-        audio = v
-        sp.edit().putString("audio", v).apply()
-    }
-
-    fun updateOrient(v: String) {
-        orient = v
-        sp.edit().putString("orient", v).apply()
-    }
-
-    fun updateBall(v: Boolean) {
-        ball = v
-        sp.edit().putBoolean("ball", v).apply()
-    }
-
-    fun updateNotif(v: Boolean) {
-        notif = v
-        sp.edit().putBoolean("notif", v).apply()
-    }
-
+    fun saveQuality(v: String) { quality = v; sp.edit().putString("quality", v).apply() }
+    fun saveAudio(v: String) { audio = v; sp.edit().putString("audio", v).apply() }
+    fun saveOrient(v: String) { orient = v; sp.edit().putString("orient", v).apply() }
+    fun saveBall(v: Boolean) { ball = v; sp.edit().putBoolean("ball", v).apply() }
+    fun saveNotif(v: Boolean) { notif = v; sp.edit().putBoolean("notif", v).apply() }
     fun setCustom(res: Int, fps: Int, mbps: Int) {
-        cRes = res
-        cFps = fps
-        cMbps = mbps
+        cRes = res; cFps = fps; cMbps = mbps
         sp.edit().putInt("cRes", res).putInt("cFps", fps).putInt("cMbps", mbps).apply()
     }
 
