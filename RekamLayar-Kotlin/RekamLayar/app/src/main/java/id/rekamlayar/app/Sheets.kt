@@ -31,7 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Sheet dari bawah: "q" kualitas, "a" sumber audio, "o" orientasi. */
+/** Sheet dari bawah: "q" kualitas, "a" sumber audio, "c" format video, "o" orientasi. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PickSheet(kind: String, p: Prefs, onClose: () -> Unit, onCustom: () -> Unit) {
@@ -59,6 +59,20 @@ fun PickSheet(kind: String, p: Prefs, onClose: () -> Unit, onCustom: () -> Unit)
                     }
                     Text(
                         "Audio Perangkat butuh Android 10+. Pemutar tertentu (mis. aplikasi yang memblokir perekaman) bisa menghasilkan video tanpa suara.",
+                        Modifier.padding(top = 10.dp), fontSize = 13.sp, color = pal.mut,
+                    )
+                }
+                "c" -> {
+                    Text("Format Video", Modifier.padding(bottom = 8.dp), fontSize = 15.sp, color = pal.fg)
+                    CODEC_OPTS.forEach { o ->
+                        OptLine(
+                            o.second, null,
+                            if (o.first) "Ukuran file ±40% lebih kecil dengan ketajaman sama. Dipakai otomatis hanya kalau HP punya encoder HEVC hardware." else null,
+                            p.hevc == o.first,
+                        ) { p.saveHevc(o.first); onClose() }
+                    }
+                    Text(
+                        "HEVC diputar di semua HP Android 10+. Kalau videonya mau dibuka di PC lama atau aplikasi yang tidak mengenal HEVC, pilih H.264.",
                         Modifier.padding(top = 10.dp), fontSize = 13.sp, color = pal.mut,
                     )
                 }
