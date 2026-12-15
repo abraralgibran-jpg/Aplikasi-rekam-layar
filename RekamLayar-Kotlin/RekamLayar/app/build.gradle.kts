@@ -13,10 +13,18 @@ android {
         minSdk = 29
         targetSdk = 34
         versionCode = 1
-        versionName = "1.0"
+        versionName = "1.1"
+        // hanya bahasa yang dipakai: buang string terjemahan library lain (APK lebih kecil)
+        resourceConfigurations += listOf("id", "en")
     }
     buildTypes {
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Ditandatangani kunci debug supaya APK release bisa langsung dipasang
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -25,6 +33,11 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
     lint { abortOnError = false }
+    packaging {
+        resources { excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/DebugProbesKt.bin") }
+    }
+    // info dependensi tidak perlu ada di dalam APK
+    dependenciesInfo { includeInApk = false; includeInBundle = false }
 }
 
 dependencies {
