@@ -15,14 +15,18 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.media.MediaRecorder
 import android.media.projection.MediaProjection
+import android.os.Build
+import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import android.view.Surface
 import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
 /**
- * Mesin perekam: layar -> encoder H.264, suara (audio perangkat dan/atau mikrofon) -> encoder AAC,
+ * Mesin perekam: layar -> encoder HEVC/H.264, suara (audio perangkat dan/atau mikrofon) -> encoder AAC,
  * keduanya ditulis ke satu file MP4 lewat MediaMuxer.
  * Audio perangkat memakai AudioPlaybackCapture (Android 10+).
  */
@@ -36,6 +40,7 @@ class ScreenEngine(
     private val fps: Int,
     private val bitrate: Int,
     private val audioMode: String, // none | mic | device | both
+    private val preferHevc: Boolean = true,
 ) {
     private companion object {
         const val SR = 44100
@@ -48,6 +53,13 @@ class ScreenEngine(
     @Volatile private var started = false
     @Volatile var hasFrames = false
         private set
+
+    /** Jeda: frame video dan suara dibuang selama true, lalu durasi dipotong supaya hasilnya menyambung mulus. */
+    @Volatile var paused = false
+        private set
+    @Volatile private var pausedTotalUs = 0L
+    @Volatile private var needKey = false // setelah lanjut, tunggu keyframe supaya gambar tidak rusak
+    private var pauseStartUs = 0L
 
     private var pending = 1 // jumlah track yang belum didaftarkan ke muxer
     private var audioDropped = false
@@ -64,6 +76,8 @@ class ScreenEngine(
     private var dev: AudioRecord? = null
     private var vThread: Thread? = null
     private var aThread: Thread? = null
+    private var outW = w // ukuran akhir setelah disesuaikan dengan encoder
+    private var outH = h
 
     fun start() {
         baseUs = System.nanoTime() / 1000
@@ -71,25 +85,31 @@ class ScreenEngine(
         val withAudio = setupAudio()
         pending = if (withAudio) 2 else 1
 
-        val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
-            // layar diam tetap menghasilkan frame supaya durasi video benar
-            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 500_000L)
-        }
-        val enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-        enc.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        val surface = enc.createInputSurface()
+        val (enc, surface) = buildVideoEncoder()
         enc.start()
         vEnc = enc
         vd = proj.createVirtualDisplay(
-            "RekamLayar", w, h, dpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null,
+            "RekamLayar", outW, outH, dpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null,
         )
         running = true
         vThread = Thread({ videoLoop(enc) }, "rec-video").also { it.start() }
         if (withAudio) aThread = Thread({ audioLoop() }, "rec-audio").also { it.start() }
+    }
+
+    fun pause() {
+        if (!running || paused) return
+        pauseStartUs = System.nanoTime() / 1000
+        paused = true
+    }
+
+    fun resume() {
+        if (!running || !paused) return
+        pausedTotalUs += System.nanoTime() / 1000 - pauseStartUs
+        needKey = true
+        runCatching {
+            vEnc?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+        }
+        paused = false
     }
 
     fun stop() {
@@ -111,6 +131,89 @@ class ScreenEngine(
         runCatching { mic?.stop() }
         runCatching { mic?.release() }
         runCatching { pfd.close() }
+    }
+
+    // ---------------------------------------------------------------- video encoder
+
+    private fun buildVideoEncoder(): Pair<MediaCodec, Surface> {
+        val avc = MediaFormat.MIMETYPE_VIDEO_AVC
+        val hevc = MediaFormat.MIMETYPE_VIDEO_HEVC
+        val attempts = ArrayList<Pair<String, Boolean>>()
+        if (preferHevc) attempts += hevc to true
+        attempts += avc to true
+        attempts += avc to false
+
+        var last: Exception? = null
+        for ((mime, full) in attempts) {
+            val enc = try {
+                MediaCodec.createEncoderByType(mime)
+            } catch (e: Exception) {
+                Log.w(TAG, "encoder $mime tidak ada", e)
+                last = e
+                continue
+            }
+            try {
+                val isHevc = mime == hevc
+                // HEVC software terlalu lambat untuk rekam real-time -> hanya pakai yang hardware
+                if (isHevc && !enc.codecInfo.isHardwareAccelerated) {
+                    throw IllegalStateException("HEVC hardware tidak tersedia")
+                }
+                val caps = enc.codecInfo.getCapabilitiesForType(mime)
+                val vc = caps.videoCapabilities
+                val size = fit(vc, w, h)
+                val target = if (isHevc) (bitrate * 0.6).toInt() else bitrate
+                val br = target.coerceIn(vc.bitrateRange.lower, vc.bitrateRange.upper)
+                val fr = runCatching {
+                    min(fps.toDouble(), vc.getSupportedFrameRatesFor(size.first, size.second).upper).toInt()
+                }.getOrDefault(fps)
+                val wantProfile = if (isHevc) MediaCodecInfo.CodecProfileLevel.HEVCProfileMain
+                else MediaCodecInfo.CodecProfileLevel.AVCProfileHigh
+                val profileOk = caps.profileLevels.any { it.profile == wantProfile }
+                val vbrOk = runCatching {
+                    caps.encoderCapabilities.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
+                }.getOrDefault(false)
+                val fmt = MediaFormat.createVideoFormat(mime, size.first, size.second).apply {
+                    setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                    setInteger(MediaFormat.KEY_BIT_RATE, br)
+                    setInteger(MediaFormat.KEY_FRAME_RATE, fr)
+                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+                    // layar diam tetap menghasilkan frame supaya durasi video benar
+                    setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 500_000L)
+                    if (full) {
+                        if (profileOk) setInteger(MediaFormat.KEY_PROFILE, wantProfile)
+                        if (vbrOk) setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
+                        setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
+                        setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+                        setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+                        setFloat("max-fps-to-encoder", fr.toFloat())
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            setInteger(MediaFormat.KEY_LATENCY, 1)
+                        }
+                    }
+                }
+                enc.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                val surface = enc.createInputSurface()
+                outW = size.first
+                outH = size.second
+                Log.i(TAG, "encoder: $mime ${size.first}x${size.second} ${br / 1000}kbps ${fr}fps vbr=${vbrOk && full}")
+                return enc to surface
+            } catch (e: Exception) {
+                Log.w(TAG, "encoder video ($mime, lengkap=$full) gagal", e)
+                last = e
+                runCatching { enc.release() }
+            }
+        }
+        throw last ?: IllegalStateException("Encoder video gagal")
+    }
+
+    /** Pakai ukuran persis kalau didukung; kalau tidak, bulatkan ke kelipatan terdekat yang diminta encoder. */
+    private fun fit(vc: MediaCodecInfo.VideoCapabilities, w0: Int, h0: Int): Pair<Int, Int> {
+        if (runCatching { vc.isSizeSupported(w0, h0) }.getOrDefault(true)) return w0 to h0
+        val aw = max(1, vc.widthAlignment)
+        val ah = max(1, vc.heightAlignment)
+        val rw = ((w0 + aw / 2) / aw * aw).coerceIn(vc.supportedWidths.lower, vc.supportedWidths.upper)
+        val rh = ((h0 + ah / 2) / ah * ah).coerceIn(vc.supportedHeights.lower, vc.supportedHeights.upper)
+        return rw to rh
     }
 
     // ---------------------------------------------------------------- audio setup
@@ -157,7 +260,7 @@ class ScreenEngine(
         return try {
             val f = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, SR, 2).apply {
                 setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-                setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
+                setInteger(MediaFormat.KEY_BIT_RATE, 96_000)
                 setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
             }
             val enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
@@ -206,12 +309,14 @@ class ScreenEngine(
                 } else if (i >= 0) {
                     val buf = enc.getOutputBuffer(i)
                     if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) info.size = 0
-                    if (info.size > 0 && buf != null && started) {
+                    val keyFrame = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
+                    val drop = paused || (needKey && !keyFrame)
+                    if (info.size > 0 && buf != null && started && !drop) {
+                        needKey = false
                         if (shift < 0) {
-                            // jam encoder sama dengan nanoTime di hampir semua perangkat; kalau beda jauh, pakai frame pertama
                             shift = if (abs(info.presentationTimeUs - baseUs) < 5_000_000L) baseUs else info.presentationTimeUs
                         }
-                        var t = info.presentationTimeUs - shift
+                        var t = info.presentationTimeUs - shift - pausedTotalUs
                         if (t <= last) t = last + 1
                         last = t
                         info.presentationTimeUs = t
@@ -250,6 +355,7 @@ class ScreenEngine(
                     if (running) Thread.sleep(10)
                     continue
                 }
+                if (paused) continue // data suara dibaca lalu dibuang selama jeda
                 for (k in 0 until n) {
                     val m = if (okM) micBuf[k].toInt() else 0
                     val l = (if (okD) devBuf[2 * k].toInt() else 0) + m
@@ -257,7 +363,7 @@ class ScreenEngine(
                     pcm[2 * k] = l.coerceIn(-32768, 32767).toShort()
                     pcm[2 * k + 1] = r.coerceIn(-32768, 32767).toShort()
                 }
-                if (t0 < 0) t0 = max(0L, System.nanoTime() / 1000 - baseUs - n * 1_000_000L / SR)
+                if (t0 < 0) t0 = max(0L, System.nanoTime() / 1000 - baseUs - pausedTotalUs - n * 1_000_000L / SR)
                 queue(enc, info, pcm, n, t0 + frames * 1_000_000L / SR, false)
                 frames += n
             }
