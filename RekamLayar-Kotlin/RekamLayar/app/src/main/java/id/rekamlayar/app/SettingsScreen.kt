@@ -35,7 +35,8 @@ fun SettingsScreen(
 ) {
     val ctx = LocalContext.current
     val free = remember { storage().first }
-    val secs = free * 8 / (p.cfg(ctx).bitrate + 128_000L)
+    val effBitrate = (p.cfg(ctx).bitrate * (if (p.hevc) 0.6 else 1.0)).toLong()
+    val secs = free * 8 / (effBitrate + 128_000L)
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
         Row(
@@ -75,6 +76,7 @@ fun SettingsScreen(
         Text("Video", Modifier.padding(start = 4.dp, top = 28.dp, bottom = 6.dp), fontSize = 15.sp, color = pal.mut)
         SetRow(Icons.Outlined.Mic, "Sumber Audio", p.audioLabel) { onOpen("a") }
         SetRow(Icons.Outlined.Tune, "Pilih Kualitas", p.qualityLabel) { onOpen("q") }
+        SetRow(Icons.Outlined.Videocam, "Format Video", p.codecLabel) { onOpen("c") }
         SetRow(Icons.Outlined.ScreenRotation, "Orientasi", p.orientLabel) { onOpen("o") }
         SetRow(Icons.Outlined.Folder, "Lokasi Penyimpanan")
         Box(
@@ -102,7 +104,7 @@ fun HelpDialog(onDismiss: () -> Unit) {
         text = {
             Text(
                 "• Tab Rekam: pilih kualitas dan sumber audio, lalu tekan Mulai Perekaman. Aplikasi akan kembali ke layar utama.\n\n" +
-                    "• Bola Mengambang: tombol bulat yang bisa digeser, ketuk untuk berhenti. Ia ikut terekam, jadi geser ke pojok.\n\n" +
+                    "• Bola Mengambang: tombol bulat yang bisa digeser. Saat merekam ia tidak terlihat dan tidak ikut terekam; ketuk tempatnya untuk menjeda, lalu pilih Lanjut atau Simpan.\n\n" +
                     "• Panel Notifikasi: tombol Mulai Rekam dan Tangkapan Layar di bilah notifikasi.\n\n" +
                     "• Koleksi: pangkas video tanpa kehilangan kualitas, ambil audionya ke M4A, putar, bagikan, atau hapus.",
                 color = pal.fg, fontSize = 14.sp,
