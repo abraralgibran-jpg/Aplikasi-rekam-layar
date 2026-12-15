@@ -31,6 +31,8 @@ class RecorderService : Service() {
         const val ACTION_START = "id.rekamlayar.START"
         const val ACTION_STOP = "id.rekamlayar.STOP"
         const val ACTION_SHOT = "id.rekamlayar.SHOT"
+        const val ACTION_PAUSE = "id.rekamlayar.PAUSE"
+        const val ACTION_RESUME = "id.rekamlayar.RESUME"
         const val EXTRA_CODE = "code"
         const val EXTRA_DATA = "data"
         const val EXTRA_DELAY = "delay"
@@ -50,9 +52,11 @@ class RecorderService : Service() {
 
     private val tick = object : Runnable {
         override fun run() {
-            secs++
-            RecorderBus.state.value = RecorderBus.State(true, secs)
-            ball?.setText("● " + mmss(secs))
+            if (engine?.paused != true) {
+                secs++
+                RecorderBus.state.value = RecorderBus.State(true, secs)
+                ball?.setTime(secs)
+            }
             h.postDelayed(this, 1000)
         }
     }
@@ -68,6 +72,8 @@ class RecorderService : Service() {
             ACTION_START -> startRecording(i)
             ACTION_SHOT -> shoot(i)
             ACTION_STOP -> stopRecording()
+            ACTION_PAUSE -> pauseRecording()
+            ACTION_RESUME -> resumeRecording()
         }
         return START_NOT_STICKY
     }
@@ -107,7 +113,7 @@ class RecorderService : Service() {
             val c = p.cfg(this)
             uri = MediaRepo.create(this, Kind.VIDEO) ?: throw IllegalStateException("Gagal membuat file")
             val pfd = contentResolver.openFileDescriptor(uri, "rw") ?: throw IllegalStateException("Gagal membuka file")
-            e = ScreenEngine(this, mp, pfd, c.w, c.h, c.dpi, c.fps, c.bitrate, audio)
+            e = ScreenEngine(this, mp, pfd, c.w, c.h, c.dpi, c.fps, c.bitrate, audio, p.hevc)
             e.start()
 
             engine = e
@@ -116,7 +122,7 @@ class RecorderService : Service() {
             RecorderBus.state.value = RecorderBus.State(true, 0)
             h.postDelayed(tick, 1000)
             if (p.ball && android.provider.Settings.canDrawOverlays(this)) {
-                ball = Ball(this) { stopRecording() }.also { it.show() }
+                ball = Ball(this, { pauseRecording() }, { resumeRecording() }, { stopRecording() }).also { it.show() }
             }
             QuickPanel.hide(this)
         } catch (ex: Exception) {
@@ -128,6 +134,30 @@ class RecorderService : Service() {
             engine = null
             fail("Gagal merekam: " + (ex.message ?: "kualitas ini tidak didukung perangkat"))
         }
+    }
+
+    /** Jeda: frame & suara dibuang, bola dan menu boleh tampil karena tidak ada yang direkam. */
+    private fun pauseRecording() {
+        val e = engine ?: return
+        if (e.paused) return
+        e.pause()
+        ball?.setPaused(true, secs)
+        RecorderBus.state.value = RecorderBus.State(true, secs, true)
+        refreshNote()
+    }
+
+    /** Lanjut: bola disembunyikan dulu, rekaman baru jalan lagi setelah jeda singkat supaya bola tidak ikut terekam. */
+    private fun resumeRecording() {
+        val e = engine ?: return
+        if (!e.paused) return
+        ball?.setPaused(false, secs)
+        h.postDelayed({
+            if (engine === e) {
+                e.resume()
+                RecorderBus.state.value = RecorderBus.State(true, secs, false)
+                refreshNote()
+            }
+        }, 350)
     }
 
     private fun stopRecording() {
@@ -228,11 +258,33 @@ class RecorderService : Service() {
 
     // ---------------------------------------------------------------- util
 
+    private var fgTitle = ""
+    private var fgMic = false
+
     private fun startFg(title: String, mic: Boolean, withStop: Boolean) {
+        fgTitle = title
+        fgMic = mic
+        var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        if (mic && Build.VERSION.SDK_INT >= 30) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        ServiceCompat.startForeground(this, NID, buildNote(title, withStop, false), type)
+    }
+
+    /** Perbarui notifikasi saat rekaman dijeda atau dilanjutkan. */
+    private fun refreshNote() {
+        val paused = engine?.paused == true
+        getSystemService(NotificationManager::class.java)
+            .notify(NID, buildNote(if (paused) "Rekaman dijeda" else fgTitle, true, paused))
+    }
+
+    private fun buildNote(title: String, withStop: Boolean, paused: Boolean): android.app.Notification {
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CH, "Perekaman", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(
             this, 2, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        fun act(a: String, rc: Int) = PendingIntent.getService(
+            this, rc, Intent(this, RecorderService::class.java).setAction(a),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val b = NotificationCompat.Builder(this, CH)
@@ -241,15 +293,15 @@ class RecorderService : Service() {
             .setOngoing(true)
             .setContentIntent(open)
         if (withStop) {
-            val stop = PendingIntent.getService(
-                this, 1, Intent(this, RecorderService::class.java).setAction(ACTION_STOP),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-            b.setUsesChronometer(true).setWhen(System.currentTimeMillis()).addAction(0, "Berhenti", stop)
+            if (paused) {
+                b.addAction(0, "Lanjut", act(ACTION_RESUME, 3))
+            } else {
+                b.setUsesChronometer(true).setWhen(System.currentTimeMillis() - secs * 1000L)
+                b.addAction(0, "Berhenti", act(ACTION_PAUSE, 4))
+            }
+            b.addAction(0, "Simpan", act(ACTION_STOP, 1))
         }
-        var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-        if (mic && Build.VERSION.SDK_INT >= 30) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-        ServiceCompat.startForeground(this, NID, b.build(), type)
+        return b.build()
     }
 
     private fun fail(msg: String) {
