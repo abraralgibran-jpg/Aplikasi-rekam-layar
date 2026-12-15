@@ -55,7 +55,6 @@ class RecorderService : Service() {
             if (engine?.paused != true) {
                 secs++
                 RecorderBus.state.value = RecorderBus.State(true, secs)
-                ball?.setTime(secs)
             }
             h.postDelayed(this, 1000)
         }
@@ -122,7 +121,9 @@ class RecorderService : Service() {
             RecorderBus.state.value = RecorderBus.State(true, 0)
             h.postDelayed(tick, 1000)
             if (p.ball && android.provider.Settings.canDrawOverlays(this)) {
-                ball = Ball(this, { pauseRecording() }, { resumeRecording() }, { stopRecording() }).also { it.show() }
+                ball = Ball(this) {
+                    if (engine?.paused == true) resumeRecording() else pauseRecording()
+                }.also { it.show() }
             }
             QuickPanel.hide(this)
         } catch (ex: Exception) {
@@ -141,16 +142,14 @@ class RecorderService : Service() {
         val e = engine ?: return
         if (e.paused) return
         e.pause()
-        ball?.setPaused(true, secs)
         RecorderBus.state.value = RecorderBus.State(true, secs, true)
         refreshNote()
     }
 
-    /** Lanjut: bola disembunyikan dulu, rekaman baru jalan lagi setelah jeda singkat supaya bola tidak ikut terekam. */
+    /** Lanjut: rekaman baru jalan lagi setelah jeda singkat supaya bola tidak ikut terekam. */
     private fun resumeRecording() {
         val e = engine ?: return
         if (!e.paused) return
-        ball?.setPaused(false, secs)
         h.postDelayed({
             if (engine === e) {
                 e.resume()
