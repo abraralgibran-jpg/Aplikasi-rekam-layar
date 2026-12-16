@@ -16,6 +16,15 @@ android {
         versionName = "1.2"
         // hanya bahasa yang dipakai: buang string terjemahan library lain (APK lebih kecil)
         resourceConfigurations += listOf("id", "en")
+signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("KEYSTORE_FILE") ?: "release-key.jks"
+            storeFile = file(keystorePath)
+            storePassword = System.getenv("KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("KEY_ALIAS")
+            keyPassword = System.getenv("KEY_PASSWORD")
+        }
+    }
     }
     buildTypes {
         release {
@@ -23,7 +32,7 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Ditandatangani kunci debug supaya APK release bisa langsung dipasang
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
     compileOptions {
