@@ -37,16 +37,21 @@ jobs:
           gradle-version: '8.9'
 
       - name: Decode release keystore
-       run: |
+        run: |
           echo "${{ secrets.SIGNING_KEY_BASE64 }}" | base64 -d > "${{ env.PROJECT_DIR }}/app/release-key.jks"
 
-          
       - name: Build release APK
         working-directory: ${{ env.PROJECT_DIR }}
+        env:
+          KEYSTORE_FILE: release-key.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle assembleRelease --stacktrace --no-daemon
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: RekamLayar-release-apk
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
