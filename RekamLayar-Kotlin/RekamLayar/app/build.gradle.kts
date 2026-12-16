@@ -48,4 +48,10 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // kamera depan (facecam)
+    val camx = "1.4.0"
+    implementation("androidx.camera:camera-core:$camx")
+    implementation("androidx.camera:camera-camera2:$camx")
+    implementation("androidx.camera:camera-lifecycle:$camx")
+    implementation("androidx.camera:camera-view:$camx")
 }
