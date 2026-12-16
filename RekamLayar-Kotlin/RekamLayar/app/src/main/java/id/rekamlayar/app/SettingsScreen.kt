@@ -73,6 +73,12 @@ fun SettingsScreen(
             }
         }
 
+        Text("Pulau Mengambang", Modifier.padding(start = 4.dp, top = 28.dp, bottom = 6.dp), fontSize = 15.sp, color = pal.mut)
+        SetRow(Icons.Outlined.OpenWith, "Posisi", p.islandPosLabel) { onOpen("ip") }
+        SetRow(Icons.Outlined.VerticalAlignTop, "Jarak dari Atas", "${p.islandTop} dp") { onOpen("it") }
+        SetRow(Icons.Outlined.AspectRatio, "Ukuran", p.islandSizeLabel) { onOpen("is") }
+        SetRow(Icons.Outlined.Opacity, "Transparansi Pil REC", "${p.islandAlpha}%") { onOpen("ia") }
+
         Text("Video", Modifier.padding(start = 4.dp, top = 28.dp, bottom = 6.dp), fontSize = 15.sp, color = pal.mut)
         SetRow(Icons.Outlined.Mic, "Sumber Audio", p.audioLabel) { onOpen("a") }
         SetRow(Icons.Outlined.Tune, "Pilih Kualitas", p.qualityLabel) { onOpen("q") }
@@ -92,6 +98,7 @@ fun SettingsScreen(
                 fontSize = 14.sp, lineHeight = 22.sp, color = pal.mut,
             )
         }
+        Spacer(Modifier.height(LocalNavInset.current))
     }
 }
 
@@ -103,10 +110,12 @@ fun HelpDialog(onDismiss: () -> Unit) {
         title = { Text("Bantuan", color = pal.fg) },
         text = {
             Text(
-                "• Tab Rekam: pilih kualitas dan sumber audio, lalu tekan Mulai Perekaman. Aplikasi akan kembali ke layar utama.\n\n" +
-                    "• Bola Mengambang: tombol REC yang bisa digeser dan tampil di atas aplikasi lain. Ketuk untuk mulai merekam; bolanya langsung hilang supaya tidak terekam. Saat merekam ia tidak terlihat dan tidak ikut terekam; ketuk tempatnya untuk menjeda, lalu pilih Lanjut atau Simpan.\n\n" +
+                "• Tombol + di tengah: atur posisi layar, resolusi, FPS, suara, dan format, lalu tekan Mulai Perekaman. Aplikasi akan kembali ke layar utama.\n\n" +
+                    "• Pulau Mengambang: pil REC di tengah atas layar. Ketuk untuk mulai merekam; pilnya langsung hilang supaya tidak terekam. Saat merekam ia tidak terlihat dan tidak ikut terekam; ketuk bagian tengah atas layar untuk menjeda, lalu atur suara perangkat/mikrofon, Lanjut, atau Berhenti (Simpan/Buang).\n\n" +
                     "• Panel Notifikasi: tombol Mulai Rekam dan Tangkapan Layar di bilah notifikasi.\n\n" +
-                    "• Koleksi: pangkas video tanpa kehilangan kualitas, ambil audionya ke M4A, putar, bagikan, atau hapus.",
+                    "• Video: putar, bagikan, atau hapus hasil rekaman.\n\n" +
+                    "• Edit: pangkas video tanpa kehilangan kualitas atau ambil audionya ke M4A.\n\n" +
+                    "• Profil: ubah nama dan lihat statistik rekamanmu.",
                 color = pal.fg, fontSize = 14.sp,
             )
         },

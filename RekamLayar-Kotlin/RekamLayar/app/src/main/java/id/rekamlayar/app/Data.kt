@@ -35,8 +35,12 @@ val AUDIO_OPTS = listOf(
     "device" to "Audio Perangkat", "mic" to "Mikrofon",
     "both" to "Mikrofon + Audio Perangkat", "none" to "Tanpa Suara",
 )
+val FPS_OPTS = listOf(0 to "Otomatis", 24 to "24", 30 to "30", 60 to "60")
 val CODEC_OPTS = listOf(true to "HEVC / H.265 (hemat)", false to "H.264 (paling kompatibel)")
 val ORIENT_OPTS = listOf("auto" to "Adaptif", "port" to "Potret", "land" to "Lanskap")
+val ISLAND_POS = listOf("left" to "Kiri", "center" to "Tengah", "right" to "Kanan")
+val ISLAND_SIZE = listOf("s" to "Kecil", "m" to "Sedang", "l" to "Besar")
+val ISLAND_ALPHA = listOf(100, 75, 50, 30)
 
 /** Penghubung Service <-> UI. */
 object RecorderBus {
@@ -44,6 +48,7 @@ object RecorderBus {
 
     val state = MutableStateFlow(State())
     val changes = MutableStateFlow(0) // naik 1 setiap ada file baru -> Koleksi dimuat ulang
+    val islandChanged = MutableStateFlow(0) // naik 1 setiap pengaturan tampilan pulau berubah
     val ballHold = MutableStateFlow(false) // true: bola REC disembunyikan (menunggu izin / sedang merekam)
     @Volatile var ballX = -1 // posisi terakhir bola, dipakai bersama bola REC dan bola rekaman
     @Volatile var ballY = -1
@@ -71,7 +76,21 @@ class Prefs(ctx: Context) {
         private set
     var notif by mutableStateOf(sp.getBoolean("notif", false))
         private set
+    var cam by mutableStateOf(sp.getBoolean("cam", false))
+        private set
+    var islandPos by mutableStateOf(sp.getString("islandPos", "center") ?: "center")
+        private set
+    var islandSize by mutableStateOf(sp.getString("islandSize", "m") ?: "m")
+        private set
+    var islandTop by mutableIntStateOf(sp.getInt("islandTop", 8)) // jarak dari tepi atas, dp
+        private set
+    var islandAlpha by mutableIntStateOf(sp.getInt("islandAlpha", 100)) // transparansi pil REC, persen
+        private set
     var hevc by mutableStateOf(sp.getBoolean("hevc", true))
+        private set
+    var fpsOv by mutableIntStateOf(sp.getInt("fpsOv", 0)) // 0 = ikut pilihan kualitas
+        private set
+    var name by mutableStateOf(sp.getString("name", "") ?: "")
         private set
     var cRes by mutableIntStateOf(sp.getInt("cRes", 720))
         private set
@@ -82,15 +101,31 @@ class Prefs(ctx: Context) {
 
     val qualityLabel: String get() = PRESETS.firstOrNull { it.key == quality }?.label ?: "Kustom"
     val audioLabel: String get() = AUDIO_OPTS.firstOrNull { it.first == audio }?.second ?: audio
+    val fpsLabel: String get() = if (fpsOv == 0) "Otomatis" else "$fpsOv FPS"
     val codecLabel: String get() = if (hevc) "HEVC (hemat)" else "H.264"
+    val islandScale: Float get() = when (islandSize) { "s" -> 0.85f; "l" -> 1.25f; else -> 1f }
+    val islandPosLabel: String get() = ISLAND_POS.firstOrNull { it.first == islandPos }?.second ?: islandPos
+    val islandSizeLabel: String get() = ISLAND_SIZE.firstOrNull { it.first == islandSize }?.second ?: islandSize
     val orientLabel: String get() = ORIENT_OPTS.firstOrNull { it.first == orient }?.second ?: orient
 
     fun saveQuality(v: String) { quality = v; sp.edit().putString("quality", v).apply() }
     fun saveAudio(v: String) { audio = v; sp.edit().putString("audio", v).apply() }
     fun saveOrient(v: String) { orient = v; sp.edit().putString("orient", v).apply() }
+    fun saveFps(v: Int) { fpsOv = v; sp.edit().putInt("fpsOv", v).apply() }
+    fun saveName(v: String) { name = v.trim(); sp.edit().putString("name", v.trim()).apply() }
     fun saveHevc(v: Boolean) { hevc = v; sp.edit().putBoolean("hevc", v).apply() }
     fun saveBall(v: Boolean) { ball = v; sp.edit().putBoolean("ball", v).apply() }
     fun saveNotif(v: Boolean) { notif = v; sp.edit().putBoolean("notif", v).apply() }
+    fun saveCam(v: Boolean) { cam = v; sp.edit().putBoolean("cam", v).apply() }
+    val camX: Int get() = sp.getInt("camX", -1)
+    val camY: Int get() = sp.getInt("camY", -1)
+    val camSize: Int get() = sp.getInt("camSize", 1)
+    fun saveCamPos(x: Int, y: Int) { sp.edit().putInt("camX", x).putInt("camY", y).apply() }
+    fun saveCamSize(i: Int) { sp.edit().putInt("camSize", i).apply() }
+    fun saveIslandPos(v: String) { islandPos = v; sp.edit().putString("islandPos", v).apply(); RecorderBus.islandChanged.value += 1 }
+    fun saveIslandSize(v: String) { islandSize = v; sp.edit().putString("islandSize", v).apply(); RecorderBus.islandChanged.value += 1 }
+    fun saveIslandTop(v: Int) { islandTop = v; sp.edit().putInt("islandTop", v).apply(); RecorderBus.islandChanged.value += 1 }
+    fun saveIslandAlpha(v: Int) { islandAlpha = v; sp.edit().putInt("islandAlpha", v).apply(); RecorderBus.islandChanged.value += 1 }
     fun setCustom(res: Int, fps: Int, mbps: Int) {
         cRes = res; cFps = fps; cMbps = mbps
         sp.edit().putInt("cRes", res).putInt("cFps", fps).putInt("cMbps", mbps).apply()
@@ -100,7 +135,7 @@ class Prefs(ctx: Context) {
     fun cfg(ctx: Context): Cfg {
         val pr = PRESETS.firstOrNull { it.key == quality }
         val shortSide = pr?.shortSide ?: cRes
-        val fps = pr?.fps ?: cFps
+        val fps = if (fpsOv > 0) fpsOv else (pr?.fps ?: cFps)
         val mbps = pr?.mbps ?: cMbps
         val dm = displayMetrics(ctx)
         val sMin = min(dm.widthPixels, dm.heightPixels)

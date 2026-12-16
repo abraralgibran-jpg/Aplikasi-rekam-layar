@@ -45,7 +45,9 @@ class RecorderService : Service() {
     private var proj: MediaProjection? = null
     private var engine: ScreenEngine? = null
     private var outUri: Uri? = null
-    private var ball: Ball? = null
+    private var ball: Island? = null
+    private var draw: DrawOverlay? = null
+    private var cam: CamOverlay? = null
     private var secs = 0
     private var shooting = false
     private var finalizing = false
@@ -81,6 +83,8 @@ class RecorderService : Service() {
     override fun onDestroy() {
         h.removeCallbacks(tick)
         ball?.hide()
+        draw?.release()
+        cam?.hide()
         super.onDestroy()
     }
 
@@ -92,7 +96,10 @@ class RecorderService : Service() {
         val micOk = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val audio = if (micOk) p.audio else "none"
         // Android 14+: startForeground (tipe mediaProjection) harus dipanggil SEBELUM getMediaProjection
-        startFg("Merekam layar", audio != "none", true)
+        val camOk = p.cam &&
+            checkSelfPermission(android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED &&
+            android.provider.Settings.canDrawOverlays(this)
+        startFg("Merekam layar", audio != "none", true, camOk)
 
         val data = IntentCompat.getParcelableExtra(i, EXTRA_DATA, Intent::class.java)
         if (data == null) {
@@ -121,8 +128,16 @@ class RecorderService : Service() {
             secs = 0
             RecorderBus.state.value = RecorderBus.State(true, 0)
             h.postDelayed(tick, 1000)
+            if (camOk) cam = CamOverlay(this, p).also { it.show() } // sebelum pulau, supaya pil pulau tetap di atas
             if (p.ball && android.provider.Settings.canDrawOverlays(this)) {
-                ball = Ball(this, { pauseRecording() }, { resumeRecording() }, { stopRecording() }, { stopRecording(discard = true) }).also { it.show() }
+                ball = Island(
+                    this,
+                    { pauseRecording() }, { resumeRecording() }, { stopRecording() }, { stopRecording(discard = true) },
+                    { AudioUi(engine?.hasDev == true, engine?.devMuted == false, engine?.hasMic == true, engine?.micMuted == false) },
+                    { engine?.let { it.devMuted = !it.devMuted } },
+                    { engine?.let { it.micMuted = !it.micMuted } },
+                    { startDraw() },
+                ).also { it.show() }
             }
             QuickPanel.hide(this)
         } catch (ex: Exception) {
@@ -133,6 +148,18 @@ class RecorderService : Service() {
             proj = null
             engine = null
             fail("Gagal merekam: " + (ex.message ?: "kualitas ini tidak didukung perangkat"))
+        }
+    }
+
+    /** Coret di layar: rekaman sudah dijeda (alat tidak terekam). Coretan tetap tampil dan ikut terekam saat lanjut. */
+    private fun startDraw() {
+        val e = engine ?: return
+        if (!e.paused) return
+        ball?.busy = true
+        val o = draw ?: DrawOverlay(this).also { draw = it }
+        if (!o.edit { resumeRecording() }) {
+            ball?.busy = false
+            toast("Gagal membuka papan coret")
         }
     }
 
@@ -150,6 +177,8 @@ class RecorderService : Service() {
     private fun resumeRecording() {
         val e = engine ?: return
         if (!e.paused) return
+        draw?.endEdit() // bilah alat harus hilang sebelum frame direkam lagi
+        ball?.busy = false
         ball?.setPaused(false, secs)
         h.postDelayed({
             if (engine === e) {
@@ -171,6 +200,10 @@ class RecorderService : Service() {
         h.removeCallbacks(tick)
         ball?.hide()
         ball = null
+        draw?.release()
+        draw = null
+        cam?.hide()
+        cam = null
         RecorderBus.state.value = RecorderBus.State(false, 0)
         val uri = outUri
         val mp = proj
@@ -265,11 +298,12 @@ class RecorderService : Service() {
     private var fgTitle = ""
     private var fgMic = false
 
-    private fun startFg(title: String, mic: Boolean, withStop: Boolean) {
+    private fun startFg(title: String, mic: Boolean, withStop: Boolean, cam: Boolean = false) {
         fgTitle = title
         fgMic = mic
         var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
         if (mic && Build.VERSION.SDK_INT >= 30) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        if (cam && Build.VERSION.SDK_INT >= 30) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
         ServiceCompat.startForeground(this, NID, buildNote(title, withStop, false), type)
     }
 

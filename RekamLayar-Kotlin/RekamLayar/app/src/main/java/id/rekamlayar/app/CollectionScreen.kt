@@ -87,17 +87,9 @@ fun CollectionScreen(refresh: Int, toast: (String) -> Unit, onPlay: (Item) -> Un
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Text(
-            "Koleksi", Modifier.padding(top = 20.dp, bottom = 16.dp),
+            "Video", Modifier.padding(top = 20.dp, bottom = 8.dp),
             fontSize = 28.sp, fontWeight = FontWeight.Bold, color = pal.fg,
         )
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            QuickCard(Icons.Outlined.Edit, "Edit Video") { pick = "edit" }
-            QuickCard(Icons.Outlined.ContentCut, "Pangkas Video") { pick = "trim" }
-            QuickCard(Icons.Outlined.Audiotrack, "Konversi Video ke Audio (M4A)") { pick = "audio" }
-        }
         Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(26.dp)) {
             listOf("Video", "Gambar", "Audio").forEachIndexed { i, t ->
                 Column(
@@ -125,7 +117,7 @@ fun CollectionScreen(refresh: Int, toast: (String) -> Unit, onPlay: (Item) -> Un
                 color = pal.mut, textAlign = TextAlign.Center,
             )
         } else {
-            LazyColumn(Modifier.weight(1f)) {
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = LocalNavInset.current)) {
                 shown.groupBy { dayText(it.sec) }.forEach { (day, list) ->
                     item(key = "h$day") {
                         Text(
@@ -292,7 +284,7 @@ fun PickDialog(title: String, list: List<Item>, onDismiss: () -> Unit, onPick: (
         title = { Text(title, color = pal.fg) },
         text = {
             if (list.isEmpty()) {
-                Text("Belum ada video. Rekam dulu di tab Rekam.", color = pal.mut)
+                Text("Belum ada video. Tekan tombol + untuk merekam.", color = pal.mut)
             } else {
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(list, key = { it.uri.toString() }) { m ->

@@ -109,34 +109,3 @@ fun SetRow(icon: ImageVector, title: String, value: String? = null, onClick: (()
         if (onClick != null) Icon(Icons.Filled.ChevronRight, null, tint = pal.mut)
     }
 }
-
-@Composable
-fun NavBar(tab: Int, onTab: (Int) -> Unit) {
-    val items = listOf(
-        Triple("Koleksi", Icons.Filled.VideoLibrary, Icons.Outlined.VideoLibrary),
-        Triple("Rekam", Icons.Filled.Videocam, Icons.Outlined.Videocam),
-        Triple("Pengaturan", Icons.Filled.Settings, Icons.Outlined.Settings),
-    )
-    Row(
-        Modifier.fillMaxWidth().background(pal.bg).navigationBarsPadding().padding(top = 8.dp, bottom = 6.dp),
-    ) {
-        items.forEachIndexed { i, (label, on, off) ->
-            val sel = i == tab
-            Column(
-                Modifier
-                    .weight(1f)
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onTab(i) }
-                    .padding(vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Icon(if (sel) on else off, label, Modifier.size(26.dp), tint = if (sel) pal.fg else pal.mut)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    label, fontSize = 12.5.sp,
-                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                    color = if (sel) pal.fg else pal.mut,
-                )
-            }
-        }
-    }
-}

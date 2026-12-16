@@ -71,6 +71,10 @@ class ScreenEngine(
     private var vEnc: MediaCodec? = null
     private var aEnc: MediaCodec? = null
     private var vd: VirtualDisplay? = null
+    @Volatile var devMuted = false // dibisukan dari panel pulau
+    @Volatile var micMuted = false
+    val hasDev: Boolean get() = dev != null
+    val hasMic: Boolean get() = mic != null
     private var mic: AudioRecord? = null
     private var dev: AudioRecord? = null
     private var vThread: Thread? = null
@@ -360,10 +364,12 @@ class ScreenEngine(
                     continue
                 }
                 if (paused) continue // data suara dibaca lalu dibuang selama jeda
+                val useD = okD && !devMuted // sumber yang dibisukan tetap dibaca (dibuang) supaya tidak menumpuk
+                val useM = okM && !micMuted
                 for (k in 0 until n) {
-                    val m = if (okM) micBuf[k].toInt() else 0
-                    val l = (if (okD) devBuf[2 * k].toInt() else 0) + m
-                    val r = (if (okD) devBuf[2 * k + 1].toInt() else 0) + m
+                    val m = if (useM) micBuf[k].toInt() else 0
+                    val l = (if (useD) devBuf[2 * k].toInt() else 0) + m
+                    val r = (if (useD) devBuf[2 * k + 1].toInt() else 0) + m
                     pcm[2 * k] = l.coerceIn(-32768, 32767).toShort()
                     pcm[2 * k + 1] = r.coerceIn(-32768, 32767).toShort()
                 }

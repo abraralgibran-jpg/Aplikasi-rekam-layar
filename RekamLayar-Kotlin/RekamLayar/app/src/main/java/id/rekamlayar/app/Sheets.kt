@@ -76,6 +76,43 @@ fun PickSheet(kind: String, p: Prefs, onClose: () -> Unit, onCustom: () -> Unit)
                         Modifier.padding(top = 10.dp), fontSize = 13.sp, color = pal.mut,
                     )
                 }
+                "ip" -> {
+                    Text("Posisi Pulau", Modifier.padding(bottom = 8.dp), fontSize = 15.sp, color = pal.fg)
+                    ISLAND_POS.forEach { o -> OptLine(o.second, null, null, p.islandPos == o.first) { p.saveIslandPos(o.first); onClose() } }
+                    Text(
+                        "Sisi layar tempat pil REC dan panel pulau muncul.",
+                        Modifier.padding(top = 10.dp), fontSize = 13.sp, color = pal.mut,
+                    )
+                }
+                "is" -> {
+                    Text("Ukuran Pulau", Modifier.padding(bottom = 8.dp), fontSize = 15.sp, color = pal.fg)
+                    ISLAND_SIZE.forEach { o -> OptLine(o.second, null, null, p.islandSize == o.first) { p.saveIslandSize(o.first); onClose() } }
+                    Text(
+                        "Berlaku untuk pil REC dan panel jeda.",
+                        Modifier.padding(top = 10.dp), fontSize = 13.sp, color = pal.mut,
+                    )
+                }
+                "ia" -> {
+                    Text("Transparansi Pil REC", Modifier.padding(bottom = 8.dp), fontSize = 15.sp, color = pal.fg)
+                    ISLAND_ALPHA.forEach { a -> OptLine("$a%", null, null, p.islandAlpha == a) { p.saveIslandAlpha(a); onClose() } }
+                    Text(
+                        "Hanya untuk pil REC saat tidak merekam. Saat merekam, pulau selalu tidak terlihat.",
+                        Modifier.padding(top = 10.dp), fontSize = 13.sp, color = pal.mut,
+                    )
+                }
+                "it" -> {
+                    var v by remember { mutableFloatStateOf(p.islandTop.toFloat()) }
+                    Text("Jarak dari Atas: ${v.toInt()} dp", Modifier.padding(bottom = 8.dp), fontSize = 15.sp, color = pal.fg)
+                    Slider(
+                        value = v, onValueChange = { v = it }, onValueChangeFinished = { p.saveIslandTop(v.toInt()) },
+                        valueRange = 0f..160f,
+                        colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent),
+                    )
+                    Text(
+                        "Turunkan pulau kalau menutupi kamera depan atau bilah status. Pil REC memasang ulang setelah slider dilepas.",
+                        Modifier.padding(top = 10.dp), fontSize = 13.sp, color = pal.mut,
+                    )
+                }
                 else -> {
                     Text("Orientasi", Modifier.padding(bottom = 8.dp), fontSize = 15.sp, color = pal.fg)
                     ORIENT_OPTS.forEach { o ->

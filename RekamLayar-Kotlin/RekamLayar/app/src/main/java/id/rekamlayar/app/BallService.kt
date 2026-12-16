@@ -30,6 +30,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -62,7 +63,7 @@ class BallService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
-    private var ball: IdleBall? = null
+    private var ball: IdleIsland? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -84,6 +85,10 @@ class BallService : Service() {
                     .distinctUntilChanged()
                     .collect { visible -> if (visible) showBall() else hideBall() }
             }
+            // pengaturan tampilan pulau berubah: pasang ulang pil REC yang sedang terlihat
+            scope.launch {
+                RecorderBus.islandChanged.drop(1).collect { if (ball != null) { hideBall(); showBall() } }
+            }
         }
         return START_NOT_STICKY
     }
@@ -96,7 +101,7 @@ class BallService : Service() {
 
     private fun showBall() {
         if (ball != null) return
-        ball = IdleBall(this) { onBallTap() }.also { it.show() }
+        ball = IdleIsland(this) { onBallTap() }.also { it.show() }
     }
 
     private fun hideBall() {
@@ -126,7 +131,7 @@ class BallService : Service() {
 
     private fun startFg() {
         getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel(CH, "Bola mengambang", NotificationManager.IMPORTANCE_LOW))
+            .createNotificationChannel(NotificationChannel(CH, "Pulau mengambang", NotificationManager.IMPORTANCE_LOW))
         val off = PendingIntent.getService(
             this, 5, Intent(this, BallService::class.java).setAction(ACTION_HIDE),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -137,8 +142,8 @@ class BallService : Service() {
         )
         val n = NotificationCompat.Builder(this, CH)
             .setSmallIcon(R.drawable.ic_rec)
-            .setContentTitle("Bola mengambang aktif")
-            .setContentText("Ketuk bola REC untuk mulai merekam")
+            .setContentTitle("Pulau mengambang aktif")
+            .setContentText("Ketuk pil REC di atas layar untuk mulai merekam")
             .setOngoing(true)
             .setContentIntent(open)
             .addAction(0, "Matikan", off)
@@ -160,61 +165,17 @@ class BallService : Service() {
     }
 }
 
-/** Bola REC (terlihat). Bisa digeser; posisinya dibagikan ke bola rekaman lewat RecorderBus. */
-class IdleBall(private val ctx: Context, private val onTap: () -> Unit) {
+/** Pil REC (terlihat) di tengah atas layar, gaya Dynamic Island. Ketuk = mulai merekam. */
+class IdleIsland(private val ctx: Context, private val onTap: () -> Unit) {
     private val wm = ctx.getSystemService(WindowManager::class.java)
-    private val d = ctx.resources.displayMetrics.density
-    private val size = (44 * d).toInt()
-    private val v = TextView(ctx).apply {
-        gravity = Gravity.CENTER
-        setTextColor(Color.WHITE)
-        textSize = 10f
-        typeface = Typeface.DEFAULT_BOLD
-        text = "REC"
-        alpha = 0.9f
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(0xFFF4512B.toInt())
-        }
-    }
-    private val lp = WindowManager.LayoutParams(
-        size, size,
-        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-        PixelFormat.TRANSLUCENT,
-    ).apply {
-        gravity = Gravity.TOP or Gravity.START
-        x = if (RecorderBus.ballX >= 0) RecorderBus.ballX else (12 * d).toInt()
-        y = if (RecorderBus.ballY >= 0) RecorderBus.ballY else (200 * d).toInt()
-    }
+    private val look = IslandLook.of(Prefs(ctx))
+    private val d = ctx.resources.displayMetrics.density * look.scale
+    private val v = pillView(ctx, d, dotText("REC")).apply { alpha = look.alpha }
+    private val lp = pillParams(d, look)
     private var shown = false
 
-    @SuppressLint("ClickableViewAccessibility")
     fun show() {
-        var sx = 0f
-        var sy = 0f
-        var ox = 0
-        var oy = 0
-        var moved = false
-        v.setOnTouchListener { _, e ->
-            when (e.action) {
-                MotionEvent.ACTION_DOWN -> { sx = e.rawX; sy = e.rawY; ox = lp.x; oy = lp.y; moved = false }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = e.rawX - sx
-                    val dy = e.rawY - sy
-                    if (abs(dx) > 8 * d || abs(dy) > 8 * d) moved = true
-                    if (moved) {
-                        lp.x = ox + dx.toInt()
-                        lp.y = oy + dy.toInt()
-                        RecorderBus.ballX = lp.x
-                        RecorderBus.ballY = lp.y
-                        runCatching { wm.updateViewLayout(v, lp) }
-                    }
-                }
-                MotionEvent.ACTION_UP -> if (!moved) onTap()
-            }
-            true
-        }
+        v.setOnClickListener { onTap() }
         shown = runCatching { wm.addView(v, lp) }.isSuccess
     }
 
