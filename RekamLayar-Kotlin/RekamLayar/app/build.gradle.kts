@@ -13,7 +13,7 @@ android {
         minSdk = 29
         targetSdk = 34
         versionCode = 1
-        versionName = "1.1"
+        versionName = "1.2"
         // hanya bahasa yang dipakai: buang string terjemahan library lain (APK lebih kecil)
         resourceConfigurations += listOf("id", "en")
     }
