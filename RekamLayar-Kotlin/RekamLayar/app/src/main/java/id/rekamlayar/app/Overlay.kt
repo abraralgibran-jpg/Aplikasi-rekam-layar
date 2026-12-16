@@ -41,7 +41,13 @@ fun dotText(label: String): CharSequence {
 }
 
 /** Tampilan pulau dari pengaturan: skala ukuran, sisi layar, jarak dari atas (dp), transparansi pil REC (0..1). */
-class IslandLook(val scale: Float, val pos: String, val topDp: Int, val alpha: Float) {
+class IslandLook(
+    val scale: Float, val pos: String, val topDp: Int, val alpha: Float,
+    val color: Int = Color.BLACK, val showRec: Boolean = false, val anim: Boolean = true,
+) {
+    /** Warna panel: warna pil dengan sedikit tembus pandang. */
+    val panelColor: Int get() = (color and 0x00FFFFFF) or 0xF2000000.toInt()
+
     val side: Int get() = when (pos) {
         "left" -> Gravity.START
         "right" -> Gravity.END
@@ -53,12 +59,101 @@ class IslandLook(val scale: Float, val pos: String, val topDp: Int, val alpha: F
     fun y(d: Float) = (topDp * d / scale).toInt()
 
     companion object {
-        fun of(p: Prefs) = IslandLook(p.islandScale, p.islandPos, p.islandTop, p.islandAlpha / 100f)
+        fun of(p: Prefs) = IslandLook(
+            p.islandScale, p.islandPos, p.islandTop, p.islandAlpha / 100f,
+            p.islandColorInt, p.islandShowRec, p.islandAnim,
+        )
     }
 }
 
+/** Keadaan awal panel sebelum dipasang: kecil dan transparan, tumbuh dari tepi atas tempat pil berada. */
+fun prepareIn(root: View, look: IslandLook, w: Int, pillW: Int) {
+    if (!look.anim) return
+    root.pivotX = when (look.pos) {
+        "left" -> 0f
+        "right" -> w.toFloat()
+        else -> w / 2f
+    }
+    root.pivotY = 0f
+    root.alpha = 0f
+    root.scaleX = (pillW.toFloat() / w).coerceIn(0.2f, 1f) // mulai sebesar pil, lalu membesar
+    root.scaleY = 0.2f
+    (root as? android.view.ViewGroup)?.let { g ->
+        for (i in 0 until g.childCount) {
+            g.getChildAt(i).apply {
+                alpha = 0f
+                translationY = 10f * resources.displayMetrics.density
+            }
+        }
+    }
+}
+
+/** Gerak buka: panel membesar dengan sedikit membal, lalu isinya muncul satu per satu. */
+fun playIn(root: View, look: IslandLook) {
+    if (!look.anim) return
+    root.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(300)
+        .setInterpolator(android.view.animation.OvershootInterpolator(1.05f)).start()
+    (root as? android.view.ViewGroup)?.let { g ->
+        for (i in 0 until g.childCount) {
+            g.getChildAt(i).animate().alpha(1f).translationY(0f).setStartDelay(70L + 55L * i).setDuration(220).start()
+        }
+    }
+}
+
+/** Gerak tutup: mengecil ke arah pil, lalu [end] dipanggil (biasanya melepas jendelanya). */
+fun animateOut(root: View, look: IslandLook, end: () -> Unit) {
+    if (!look.anim) {
+        end()
+        return
+    }
+    root.animate().alpha(0f).scaleX(0.6f).scaleY(0.4f).setDuration(170)
+        .setInterpolator(android.view.animation.AccelerateInterpolator()).withEndAction(end).start()
+}
+
+/** Lebar panel: tidak selebar layar, supaya posisi kiri/kanan terlihat sejajar dengan pil. */
+fun panelWidth(ctx: Context, d: Float): Int =
+    minOf(ctx.resources.displayMetrics.widthPixels - (24 * d).toInt(), (330 * d).toInt())
+
+/** Tombol ikon bulat tanpa tulisan. [desc] hanya untuk pembaca layar dan tooltip tekan-lama. */
+fun islandGlyph(
+    ctx: Context, size: Int, kind: Int, bg: Int, fg: Int, slash: Boolean, desc: String, click: () -> Unit,
+): GlyphView = GlyphView(ctx, kind, bg, fg, slash).apply {
+    layoutParams = LinearLayout.LayoutParams(size, size)
+    contentDescription = desc
+    tooltipText = desc
+    setOnClickListener { click() }
+}
+
+/** Baris ikon yang dibagi rata dari kiri ke kanan. */
+fun spreadRow(ctx: Context, topPad: Int, vararg items: View): LinearLayout = LinearLayout(ctx).apply {
+    orientation = LinearLayout.HORIZONTAL
+    gravity = Gravity.CENTER_VERTICAL
+    setPadding(0, topPad, 0, 0)
+    items.forEachIndexed { i, v ->
+        if (i > 0) addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
+        addView(v)
+    }
+}
+
+/** Kepala panel = tiruan pil (isi dan sisi sama). Mengetuknya mengecilkan panel kembali jadi pil. */
+fun islandHeader(ctx: Context, d: Float, look: IslandLook, text: CharSequence, onClick: () -> Unit): LinearLayout =
+    LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL or look.side
+        minimumHeight = (32 * d).toInt()
+        addView(
+            TextView(ctx).apply {
+                this.text = text
+                setTextColor(Color.WHITE)
+                textSize = 13f * look.scale
+                typeface = Typeface.DEFAULT_BOLD
+            },
+        )
+        setOnClickListener { onClick() }
+    }
+
 /** Pil hitam gaya Dynamic Island. */
-fun pillView(ctx: Context, d: Float, text: CharSequence): TextView = TextView(ctx).apply {
+fun pillView(ctx: Context, d: Float, text: CharSequence, color: Int = Color.BLACK): TextView = TextView(ctx).apply {
     gravity = Gravity.CENTER
     setTextColor(Color.WHITE)
     textSize = 12f * d / ctx.resources.displayMetrics.density // d sudah dikali skala ukuran pulau
@@ -66,7 +161,7 @@ fun pillView(ctx: Context, d: Float, text: CharSequence): TextView = TextView(ct
     this.text = text
     background = GradientDrawable().apply {
         cornerRadius = 100 * d
-        setColor(0xFF000000.toInt())
+        setColor(color)
     }
 }
 
@@ -99,6 +194,12 @@ class GlyphView(
         const val PAUSE = 3
         const val STOP = 4
         const val BRUSH = 5
+        const val TRASH = 6
+        const val SHOT = 7
+        const val VIDEO = 8
+        const val APP = 9
+        const val CLOSE = 10
+        const val REC = 11
     }
 
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -106,6 +207,12 @@ class GlyphView(
 
     override fun onDraw(c: Canvas) {
         val s = width / 100f
+        fun stroke(w: Float) {
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = w * s
+            p.strokeCap = Paint.Cap.ROUND
+            p.strokeJoin = Paint.Join.ROUND
+        }
         p.style = Paint.Style.FILL
         p.color = bg
         c.drawCircle(width / 2f, height / 2f, width / 2f, p)
@@ -162,6 +269,50 @@ class GlyphView(
                 c.drawLine(50 * s, 68 * s, 50 * s, 77 * s, p)
                 c.drawLine(42 * s, 77 * s, 58 * s, 77 * s, p)
             }
+            TRASH -> {
+                stroke(5f)
+                c.drawLine(30 * s, 35 * s, 70 * s, 35 * s, p)
+                path.reset()
+                path.moveTo(42 * s, 35 * s); path.lineTo(42 * s, 28 * s); path.lineTo(58 * s, 28 * s); path.lineTo(58 * s, 35 * s)
+                path.moveTo(35 * s, 41 * s); path.lineTo(37 * s, 71 * s); path.lineTo(63 * s, 71 * s); path.lineTo(65 * s, 41 * s)
+                c.drawPath(path, p)
+                c.drawLine(46 * s, 48 * s, 46 * s, 63 * s, p)
+                c.drawLine(54 * s, 48 * s, 54 * s, 63 * s, p)
+            }
+            SHOT -> {
+                stroke(5f)
+                path.reset()
+                path.moveTo(28 * s, 40 * s); path.lineTo(28 * s, 28 * s); path.lineTo(40 * s, 28 * s)
+                path.moveTo(60 * s, 28 * s); path.lineTo(72 * s, 28 * s); path.lineTo(72 * s, 40 * s)
+                path.moveTo(72 * s, 60 * s); path.lineTo(72 * s, 72 * s); path.lineTo(60 * s, 72 * s)
+                path.moveTo(40 * s, 72 * s); path.lineTo(28 * s, 72 * s); path.lineTo(28 * s, 60 * s)
+                c.drawPath(path, p)
+                p.style = Paint.Style.FILL
+                c.drawCircle(50 * s, 50 * s, 6 * s, p)
+            }
+            VIDEO -> {
+                stroke(5f)
+                c.drawRoundRect(RectF(24 * s, 36 * s, 58 * s, 64 * s), 7 * s, 7 * s, p)
+                path.reset()
+                path.moveTo(58 * s, 47 * s); path.lineTo(75 * s, 38 * s); path.lineTo(75 * s, 62 * s); path.lineTo(58 * s, 53 * s)
+                c.drawPath(path, p)
+            }
+            APP -> {
+                stroke(5f)
+                c.drawRoundRect(RectF(35 * s, 25 * s, 65 * s, 75 * s), 8 * s, 8 * s, p)
+                c.drawLine(45 * s, 66 * s, 55 * s, 66 * s, p)
+            }
+            CLOSE -> {
+                stroke(6f)
+                c.drawLine(33 * s, 33 * s, 67 * s, 67 * s, p)
+                c.drawLine(67 * s, 33 * s, 33 * s, 67 * s, p)
+            }
+            REC -> {
+                stroke(5f)
+                c.drawCircle(50 * s, 50 * s, 22 * s, p)
+                p.style = Paint.Style.FILL
+                c.drawCircle(50 * s, 50 * s, 11 * s, p)
+            }
         }
         if (slash) {
             p.style = Paint.Style.STROKE
@@ -198,12 +349,14 @@ class Island(
     private val wm = ctx.getSystemService(WindowManager::class.java)
     private val look = IslandLook.of(Prefs(ctx))
     private val d = ctx.resources.displayMetrics.density * look.scale
-    private val v = pillView(ctx, d, dotText("00:00")).apply { alpha = 0f } // tersembunyi: tidak terekam
+    // tersembunyi (alpha 0) supaya tidak terekam, kecuali pengguna memilih "Tampilkan Saat Merekam"
+    private val v = pillView(ctx, d, dotText("00:00"), look.color).apply { alpha = if (look.showRec) 1f else 0f }
     private val lp = pillParams(d, look)
     private var shown = false
     private var paused = false
     private var lastSecs = 0
     private var panel: View? = null
+    private var panelW = 0
 
     /** true saat papan coret terbuka: ketukan pada pil diabaikan. */
     @Volatile var busy = false
@@ -228,10 +381,10 @@ class Island(
         lastSecs = secs
         if (p) {
             v.text = "II  " + mmss(secs)
-            v.alpha = 1f
+            pillAlpha()
         } else {
-            hidePanel()
-            v.alpha = 0f
+            closePanel()
+            pillAlpha()
         }
     }
 
@@ -240,38 +393,17 @@ class Island(
         if (!paused) v.text = dotText(mmss(secs))
     }
 
-    private fun showPanel(confirm: Boolean = false) {
+    private fun showPanel(confirm: Boolean = false, animate: Boolean = true) {
         hidePanel()
         val a = audio()
         val white = Color.WHITE
         val gray = 0xFF3A3A3A.toInt()
+        val accent = 0xFFF4512B.toInt()
+        panelW = panelWidth(ctx, d)
+        val gsz = minOf(dp(46), (panelW - dp(36)) / 3 - dp(8))
 
-        fun label(t: CharSequence) = TextView(ctx).apply {
-            text = t
-            setTextColor(white)
-            textSize = 17f * look.scale
-            typeface = Typeface.DEFAULT_BOLD
-        }
-
-        fun glyph(kind: Int, bg: Int, fg: Int, slash: Boolean, click: () -> Unit) = GlyphView(ctx, kind, bg, fg, slash).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(10) }
-            setOnClickListener { click() }
-        }
-
-        fun button(t: String, bg: Int, click: () -> Unit) = TextView(ctx).apply {
-            text = t
-            gravity = Gravity.CENTER
-            setTextColor(white)
-            textSize = 15f * look.scale
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(8), dp(12), dp(8), dp(12))
-            background = GradientDrawable().apply {
-                cornerRadius = 24 * d
-                setColor(bg)
-            }
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
-            setOnClickListener { click() }
-        }
+        fun glyph(kind: Int, bg: Int, fg: Int, slash: Boolean, desc: String, click: () -> Unit) =
+            islandGlyph(ctx, gsz, kind, bg, fg, slash, desc, click)
 
         fun hint() {
             Toast.makeText(ctx, "Sumber ini tidak ikut direkam. Ubah di Pengaturan > Sumber Audio sebelum merekam.", Toast.LENGTH_LONG).show()
@@ -279,63 +411,54 @@ class Island(
 
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(14))
+            setPadding(dp(18), dp(10), dp(18), dp(16))
             background = GradientDrawable().apply {
                 cornerRadius = 30 * d
-                setColor(0xF2111111.toInt())
+                setColor(look.panelColor)
             }
         }
-        val head = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        head.addView(
-            label(dotText(if (paused) "Dijeda" else "Merekam…")),
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
-        )
-        head.addView(label(mmss(lastSecs)))
-        root.addView(head)
-
-        val row = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(12), 0, 0)
-        }
+        // kepala = tiruan pil; ketuk untuk mengecilkan panel (rekaman tetap dijeda)
+        root.addView(islandHeader(ctx, d, look, "II  " + mmss(lastSecs)) { closePanel() })
         if (!confirm) {
             val devOn = a.devAvail && a.devOn
             val micOn = a.micAvail && a.micOn
-            row.addView(
-                glyph(GlyphView.SPEAKER, if (devOn) white else gray, if (devOn) Color.BLACK else white, !devOn) {
-                    if (!a.devAvail) hint() else { onDev(); showPanel() }
-                },
+            root.addView(
+                spreadRow(
+                    ctx, dp(10),
+                    glyph(GlyphView.SPEAKER, if (devOn) white else gray, if (devOn) Color.BLACK else white, !devOn, "Suara perangkat") {
+                        if (!a.devAvail) hint() else { onDev(); showPanel(animate = false) }
+                    },
+                    glyph(GlyphView.MIC, if (micOn) white else gray, if (micOn) Color.BLACK else white, !micOn, "Mikrofon") {
+                        if (!a.micAvail) hint() else { onMic(); showPanel(animate = false) }
+                    },
+                    glyph(GlyphView.BRUSH, gray, white, false, "Coret di layar") { closePanel(); onDraw() },
+                ),
             )
-            row.addView(
-                glyph(GlyphView.MIC, if (micOn) white else gray, if (micOn) Color.BLACK else white, !micOn) {
-                    if (!a.micAvail) hint() else { onMic(); showPanel() }
-                },
-            )
-            row.addView(glyph(GlyphView.BRUSH, gray, white, false) { hidePanel(); onDraw() })
-            row.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
-            row.addView(glyph(GlyphView.PLAY, gray, white, false) { hidePanel(); onResume() })
-            row.addView(
-                glyph(GlyphView.STOP, 0xFFE53935.toInt(), white, false) { showPanel(confirm = true) }
-                    .apply { layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)) },
+            root.addView(
+                spreadRow(
+                    ctx, dp(12),
+                    glyph(GlyphView.PLAY, gray, white, false, "Lanjut merekam") { onResume() },
+                    glyph(GlyphView.STOP, accent, white, false, "Simpan dan selesai") { closePanel(); onSave() },
+                    glyph(GlyphView.TRASH, gray, white, false, "Buang rekaman") { showPanel(confirm = true, animate = false) },
+                ),
             )
         } else {
-            row.addView(button("Simpan", 0xFFF4512B.toInt()) { hidePanel(); onSave() })
-            row.addView(button("Buang", gray) { hidePanel(); onDiscard() })
-            row.addView(button("Batal", gray) { showPanel() })
+            root.addView(
+                spreadRow(
+                    ctx, dp(12),
+                    glyph(GlyphView.CLOSE, gray, white, false, "Batal") { showPanel(animate = false) },
+                    glyph(GlyphView.TRASH, 0xFFE53935.toInt(), white, false, "Ya, buang rekaman") { closePanel(); onDiscard() },
+                ),
+            )
         }
-        root.addView(row)
 
         // ketuk di luar panel = tutup panel (rekaman tetap dijeda, pil tetap terlihat)
         root.setOnTouchListener { _, e ->
-            if (e.action == MotionEvent.ACTION_OUTSIDE) hidePanel()
+            if (e.action == MotionEvent.ACTION_OUTSIDE) closePanel()
             false
         }
-        val screenW = ctx.resources.displayMetrics.widthPixels
         val mp = WindowManager.LayoutParams(
-            minOf(screenW - dp(24), dp(420)), WindowManager.LayoutParams.WRAP_CONTENT,
+            panelW, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
@@ -346,12 +469,34 @@ class Island(
             y = look.y(d)
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
-        if (runCatching { wm.addView(root, mp) }.isSuccess) panel = root
+        if (animate) prepareIn(root, look, panelW, (104 * d).toInt())
+        if (runCatching { wm.addView(root, mp) }.isSuccess) {
+            panel = root
+            pillAlpha()
+            if (animate) playIn(root, look)
+        }
+    }
+
+    /** Pil disembunyikan selagi panel terbuka (panel adalah pil yang membesar). */
+    private fun pillAlpha() {
+        v.alpha = when {
+            panel != null -> 0f
+            paused || look.showRec -> 1f
+            else -> 0f
+        }
     }
 
     private fun hidePanel() {
         panel?.let { runCatching { wm.removeView(it) } }
         panel = null
+    }
+
+    /** Tutup panel dengan gerak mengecil. Rekaman tetap dijeda sampai Lanjut/Simpan/Buang. */
+    private fun closePanel() {
+        val r = panel ?: return
+        panel = null
+        pillAlpha()
+        animateOut(r, look) { runCatching { wm.removeView(r) } }
     }
 
     fun hide() {

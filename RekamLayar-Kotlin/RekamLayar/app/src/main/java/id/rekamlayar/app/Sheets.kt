@@ -76,6 +76,24 @@ fun PickSheet(kind: String, p: Prefs, onClose: () -> Unit, onCustom: () -> Unit)
                         Modifier.padding(top = 10.dp), fontSize = 13.sp, color = pal.mut,
                     )
                 }
+                "ic" -> {
+                    Text("Warna Pulau", Modifier.padding(bottom = 8.dp), fontSize = 15.sp, color = pal.fg)
+                    ISLAND_COLOR.forEach { c ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { p.saveIslandColor(c.first); onClose() }.padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(30.dp).clip(CircleShape).background(Color(c.third)))
+                            Spacer(Modifier.width(14.dp))
+                            Text(c.second, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = pal.fg)
+                            Box(Modifier.size(22.dp).clip(CircleShape).background(if (p.islandColor == c.first) Accent else pal.line))
+                        }
+                    }
+                    Text(
+                        "Berlaku untuk pil dan panel. Semua pilihan cukup gelap supaya teks putih terbaca.",
+                        Modifier.padding(top = 10.dp), fontSize = 13.sp, color = pal.mut,
+                    )
+                }
                 "ip" -> {
                     Text("Posisi Pulau", Modifier.padding(bottom = 8.dp), fontSize = 15.sp, color = pal.fg)
                     ISLAND_POS.forEach { o -> OptLine(o.second, null, null, p.islandPos == o.first) { p.saveIslandPos(o.first); onClose() } }
@@ -105,7 +123,7 @@ fun PickSheet(kind: String, p: Prefs, onClose: () -> Unit, onCustom: () -> Unit)
                     Text("Jarak dari Atas: ${v.toInt()} dp", Modifier.padding(bottom = 8.dp), fontSize = 15.sp, color = pal.fg)
                     Slider(
                         value = v, onValueChange = { v = it }, onValueChangeFinished = { p.saveIslandTop(v.toInt()) },
-                        valueRange = 0f..160f,
+                        valueRange = 0f..400f,
                         colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent),
                     )
                     Text(

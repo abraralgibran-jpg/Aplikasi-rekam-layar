@@ -54,6 +54,7 @@ fun App(act: ComponentActivity) {
     var tab by rememberSaveable { mutableStateOf(0) }
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<String?>(null) }
+    var island by remember { mutableStateOf(false) } // halaman pengaturan Dynamic Island
     var custom by remember { mutableStateOf(false) }
     var help by remember { mutableStateOf(false) }
     var player by remember { mutableStateOf<Item?>(null) }
@@ -154,6 +155,7 @@ fun App(act: ComponentActivity) {
     val navInset = 96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val backdrop = rememberGraphicsLayer()
     BackHandler(enabled = menuOpen) { menuOpen = false }
+    BackHandler(enabled = island && !menuOpen) { island = false }
 
     Box(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalBackdrop provides backdrop, LocalNavInset provides navInset) {
@@ -163,12 +165,16 @@ fun App(act: ComponentActivity) {
                     0 -> CollectionScreen(changes, { toast(it) }) { player = it }
                     1 -> EditScreen(changes, { toast(it) }) { player = it }
                     3 -> ProfileScreen(p, changes)
-                    else -> SettingsScreen(
-                        p = p, notifOn = notifOn,
-                        onNotif = { toggleNotif() },
-                        onOpen = { sheet = it },
-                        onHelp = { help = true },
-                    )
+                    else -> if (island) {
+                        IslandSettingsScreen(p, onBack = { island = false }, onBall = { toggleBall(it) }, onOpen = { sheet = it })
+                    } else {
+                        SettingsScreen(
+                            p = p, notifOn = notifOn,
+                            onNotif = { toggleNotif() },
+                            onOpen = { if (it == "island") island = true else sheet = it },
+                            onHelp = { help = true },
+                        )
+                    }
                 }
             }
 
@@ -200,7 +206,7 @@ fun App(act: ComponentActivity) {
             Box(Modifier.align(Alignment.BottomCenter)) {
                 GlassNavBar(
                     tab = tab, recording = rs.recording, menuOpen = menuOpen,
-                    onTab = { menuOpen = false; tab = it },
+                    onTab = { menuOpen = false; island = false; tab = it },
                     onPlus = { menuOpen = !menuOpen },
                 )
             }

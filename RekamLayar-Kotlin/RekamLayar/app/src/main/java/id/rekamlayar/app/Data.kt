@@ -1,6 +1,7 @@
 package id.rekamlayar.app
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.hardware.display.DisplayManager
 import android.os.Environment
 import android.os.StatFs
@@ -41,6 +42,15 @@ val ORIENT_OPTS = listOf("auto" to "Adaptif", "port" to "Potret", "land" to "Lan
 val ISLAND_POS = listOf("left" to "Kiri", "center" to "Tengah", "right" to "Kanan")
 val ISLAND_SIZE = listOf("s" to "Kecil", "m" to "Sedang", "l" to "Besar")
 val ISLAND_ALPHA = listOf(100, 75, 50, 30)
+// semua warna cukup gelap supaya teks putih tetap terbaca
+val ISLAND_COLOR = listOf(
+    Triple("black", "Hitam", 0xFF000000.toInt()),
+    Triple("gray", "Abu Tua", 0xFF2B2B2B.toInt()),
+    Triple("blue", "Biru Tua", 0xFF0B2A5B.toInt()),
+    Triple("green", "Hijau Tua", 0xFF0B3D2E.toInt()),
+    Triple("purple", "Ungu Tua", 0xFF2A1A5E.toInt()),
+    Triple("red", "Merah Tua", 0xFF5A1414.toInt()),
+)
 
 /** Penghubung Service <-> UI. */
 object RecorderBus {
@@ -86,6 +96,14 @@ class Prefs(ctx: Context) {
         private set
     var islandAlpha by mutableIntStateOf(sp.getInt("islandAlpha", 100)) // transparansi pil REC, persen
         private set
+    var islandColor by mutableStateOf(sp.getString("islandColor", "black") ?: "black")
+        private set
+    var islandShowRec by mutableStateOf(sp.getBoolean("islandShowRec", false)) // pil terlihat (dan terekam) saat merekam
+        private set
+    var islandIdle by mutableStateOf(sp.getBoolean("islandIdle", true)) // pil terlihat saat tidak merekam
+        private set
+    var islandAnim by mutableStateOf(sp.getBoolean("islandAnim", true))
+        private set
     var hevc by mutableStateOf(sp.getBoolean("hevc", true))
         private set
     var fpsOv by mutableIntStateOf(sp.getInt("fpsOv", 0)) // 0 = ikut pilihan kualitas
@@ -105,6 +123,8 @@ class Prefs(ctx: Context) {
     val codecLabel: String get() = if (hevc) "HEVC (hemat)" else "H.264"
     val islandScale: Float get() = when (islandSize) { "s" -> 0.85f; "l" -> 1.25f; else -> 1f }
     val islandPosLabel: String get() = ISLAND_POS.firstOrNull { it.first == islandPos }?.second ?: islandPos
+    val islandColorInt: Int get() = (ISLAND_COLOR.firstOrNull { it.first == islandColor } ?: ISLAND_COLOR[0]).third
+    val islandColorLabel: String get() = (ISLAND_COLOR.firstOrNull { it.first == islandColor } ?: ISLAND_COLOR[0]).second
     val islandSizeLabel: String get() = ISLAND_SIZE.firstOrNull { it.first == islandSize }?.second ?: islandSize
     val orientLabel: String get() = ORIENT_OPTS.firstOrNull { it.first == orient }?.second ?: orient
 
@@ -126,6 +146,18 @@ class Prefs(ctx: Context) {
     fun saveIslandSize(v: String) { islandSize = v; sp.edit().putString("islandSize", v).apply(); RecorderBus.islandChanged.value += 1 }
     fun saveIslandTop(v: Int) { islandTop = v; sp.edit().putInt("islandTop", v).apply(); RecorderBus.islandChanged.value += 1 }
     fun saveIslandAlpha(v: Int) { islandAlpha = v; sp.edit().putInt("islandAlpha", v).apply(); RecorderBus.islandChanged.value += 1 }
+    fun saveIslandColor(v: String) { islandColor = v; sp.edit().putString("islandColor", v).apply(); RecorderBus.islandChanged.value += 1 }
+    fun saveIslandShowRec(v: Boolean) { islandShowRec = v; sp.edit().putBoolean("islandShowRec", v).apply(); RecorderBus.islandChanged.value += 1 }
+    fun saveIslandIdle(v: Boolean) { islandIdle = v; sp.edit().putBoolean("islandIdle", v).apply(); RecorderBus.islandChanged.value += 1 }
+    fun saveIslandAnim(v: Boolean) { islandAnim = v; sp.edit().putBoolean("islandAnim", v).apply(); RecorderBus.islandChanged.value += 1 }
+
+    // kamera dan bola bisa diubah dari panel pulau (di servis): samakan tampilan aplikasi
+    private val spListener = SharedPreferences.OnSharedPreferenceChangeListener { _, k ->
+        if (k == "cam") cam = sp.getBoolean("cam", false)
+        if (k == "ball") ball = sp.getBoolean("ball", false)
+    }
+
+    init { sp.registerOnSharedPreferenceChangeListener(spListener) }
     fun setCustom(res: Int, fps: Int, mbps: Int) {
         cRes = res; cFps = fps; cMbps = mbps
         sp.edit().putInt("cRes", res).putInt("cFps", fps).putInt("cMbps", mbps).apply()

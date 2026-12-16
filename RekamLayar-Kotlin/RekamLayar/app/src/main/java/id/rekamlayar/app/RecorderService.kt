@@ -269,6 +269,7 @@ class RecorderService : Service() {
                         runCatching { mp.stop() }
                         h.post {
                             shooting = false
+                            RecorderBus.ballHold.value = false // pil kembali setelah tangkapan selesai
                             RecorderBus.changes.value += 1
                             endIfIdle()
                         }
