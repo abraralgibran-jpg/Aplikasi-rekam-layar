@@ -9,7 +9,7 @@ android {
     compileSdk = 35
 
     // Kunci tanda tangan TIDAK ada di repo: dibaca dari variabel lingkungan (GitHub Secrets).
-    // Kalau kunci tidak ada (mis. build dari fork / PR), otomatis pakai kunci debug.
+    // Kalau kunci tidak ada (mis. build dari fork / PR), otomatis pakai kunci debug supaya build tetap jalan.
     val keystoreFile = file(System.getenv("KEYSTORE_FILE") ?: "release-key.jks")
     val hasKey = keystoreFile.exists() && keystoreFile.length() > 0L &&
         !System.getenv("KEYSTORE_PASSWORD").isNullOrEmpty()
@@ -20,6 +20,7 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.3"
+        // hanya bahasa yang dipakai: buang string terjemahan library lain (APK lebih kecil)
         resourceConfigurations += listOf("id", "en")
     }
 
@@ -52,21 +53,24 @@ android {
     packaging {
         resources { excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/DebugProbesKt.bin") }
     }
+    // info dependensi tidak perlu ada di dalam APK
     dependenciesInfo { includeInApk = false; includeInBundle = false }
 }
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.core:core-ktx:1.15.0")
+    // memasang profil baseline bawaan Compose: buka aplikasi & gulir lebih mulus di rilis
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // kamera depan (facecam)
     val camx = "1.4.0"
     implementation("androidx.camera:camera-core:$camx")
     implementation("androidx.camera:camera-camera2:$camx")
     implementation("androidx.camera:camera-lifecycle:$camx")
     implementation("androidx.camera:camera-view:$camx")
-} 
+}
