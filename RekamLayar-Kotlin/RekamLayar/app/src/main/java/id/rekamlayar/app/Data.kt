@@ -3,6 +3,7 @@ package id.rekamlayar.app
 import android.content.Context
 import android.content.SharedPreferences
 import android.hardware.display.DisplayManager
+import android.net.Uri
 import android.os.Environment
 import android.os.StatFs
 import android.util.DisplayMetrics
@@ -53,7 +54,11 @@ val ISLAND_COLOR = listOf(
 )
 
 /** Penghubung Service <-> UI. */
+/** Hasil rekaman yang baru disimpan: dipakai untuk ringkasan di Dynamic Island. */
+data class Saved(val uri: Uri, val secs: Int, val bytes: Long)
+
 object RecorderBus {
+    val saved = MutableStateFlow<Saved?>(null)
     data class State(val recording: Boolean = false, val seconds: Int = 0, val paused: Boolean = false)
 
     val state = MutableStateFlow(State())
@@ -92,7 +97,7 @@ class Prefs(ctx: Context) {
         private set
     var islandSize by mutableStateOf(sp.getString("islandSize", "m") ?: "m")
         private set
-    var islandTop by mutableIntStateOf(sp.getInt("islandTop", 8)) // jarak dari tepi atas, dp
+    var islandTop by mutableIntStateOf(sp.getInt("islandTop", 4)) // jarak dari tepi atas, dp
         private set
     var islandAlpha by mutableIntStateOf(sp.getInt("islandAlpha", 100)) // transparansi pil REC, persen
         private set
@@ -103,6 +108,12 @@ class Prefs(ctx: Context) {
     var islandIdle by mutableStateOf(sp.getBoolean("islandIdle", true)) // pil terlihat saat tidak merekam
         private set
     var islandAnim by mutableStateOf(sp.getBoolean("islandAnim", true))
+        private set
+    var islandColorCustom by mutableIntStateOf(sp.getInt("islandColorCustom", 0xFF1E1E1E.toInt()))
+        private set
+    var islandScaleCustom by mutableIntStateOf(sp.getInt("islandScaleCustom", 100)) // persen, 60..160
+        private set
+    var islandX by mutableIntStateOf(sp.getInt("islandX", 0)) // geser horizontal dari posisi pilihan, dp
         private set
     var hevc by mutableStateOf(sp.getBoolean("hevc", true))
         private set
@@ -121,11 +132,11 @@ class Prefs(ctx: Context) {
     val audioLabel: String get() = AUDIO_OPTS.firstOrNull { it.first == audio }?.second ?: audio
     val fpsLabel: String get() = if (fpsOv == 0) "Otomatis" else "$fpsOv FPS"
     val codecLabel: String get() = if (hevc) "HEVC (hemat)" else "H.264"
-    val islandScale: Float get() = when (islandSize) { "s" -> 0.85f; "l" -> 1.25f; else -> 1f }
+    val islandScale: Float get() = when (islandSize) { "s" -> 0.85f; "l" -> 1.25f; "custom" -> islandScaleCustom / 100f; else -> 1f }
     val islandPosLabel: String get() = ISLAND_POS.firstOrNull { it.first == islandPos }?.second ?: islandPos
-    val islandColorInt: Int get() = (ISLAND_COLOR.firstOrNull { it.first == islandColor } ?: ISLAND_COLOR[0]).third
-    val islandColorLabel: String get() = (ISLAND_COLOR.firstOrNull { it.first == islandColor } ?: ISLAND_COLOR[0]).second
-    val islandSizeLabel: String get() = ISLAND_SIZE.firstOrNull { it.first == islandSize }?.second ?: islandSize
+    val islandColorInt: Int get() = if (islandColor == "custom") islandColorCustom else (ISLAND_COLOR.firstOrNull { it.first == islandColor } ?: ISLAND_COLOR[0]).third
+    val islandColorLabel: String get() = if (islandColor == "custom") "Kustom" else (ISLAND_COLOR.firstOrNull { it.first == islandColor } ?: ISLAND_COLOR[0]).second
+    val islandSizeLabel: String get() = if (islandSize == "custom") "Kustom ($islandScaleCustom%)" else ISLAND_SIZE.firstOrNull { it.first == islandSize }?.second ?: islandSize
     val orientLabel: String get() = ORIENT_OPTS.firstOrNull { it.first == orient }?.second ?: orient
 
     fun saveQuality(v: String) { quality = v; sp.edit().putString("quality", v).apply() }
@@ -146,6 +157,22 @@ class Prefs(ctx: Context) {
     fun saveIslandSize(v: String) { islandSize = v; sp.edit().putString("islandSize", v).apply(); RecorderBus.islandChanged.value += 1 }
     fun saveIslandTop(v: Int) { islandTop = v; sp.edit().putInt("islandTop", v).apply(); RecorderBus.islandChanged.value += 1 }
     fun saveIslandAlpha(v: Int) { islandAlpha = v; sp.edit().putInt("islandAlpha", v).apply(); RecorderBus.islandChanged.value += 1 }
+    fun saveIslandColorCustom(argb: Int) { islandColorCustom = argb; islandColor = "custom"; sp.edit().putInt("islandColorCustom", argb).putString("islandColor", "custom").apply(); RecorderBus.islandChanged.value += 1 }
+    fun saveIslandScaleCustom(pct: Int) { islandScaleCustom = pct; islandSize = "custom"; sp.edit().putInt("islandScaleCustom", pct).putString("islandSize", "custom").apply(); RecorderBus.islandChanged.value += 1 }
+    /** Posisi hasil geser pil: tengah + geser horizontal + jarak dari atas. */
+    fun saveIslandPlacement(xDp: Int, topDp: Int) {
+        islandPos = "center"; islandX = xDp.coerceIn(-200, 200); islandTop = topDp.coerceIn(0, 400)
+        sp.edit().putString("islandPos", "center").putInt("islandX", islandX).putInt("islandTop", islandTop).apply()
+        RecorderBus.islandChanged.value += 1
+    }
+    fun saveIslandX(v: Int) { islandX = v; sp.edit().putInt("islandX", v).apply(); RecorderBus.islandChanged.value += 1 }
+    fun resetIsland() {
+        islandPos = "center"; islandSize = "m"; islandTop = 4; islandAlpha = 100; islandColor = "black"; islandX = 0
+        islandColorCustom = 0xFF1E1E1E.toInt(); islandScaleCustom = 100
+        sp.edit().remove("islandPos").remove("islandSize").remove("islandTop").remove("islandAlpha").remove("islandColor")
+            .remove("islandX").remove("islandColorCustom").remove("islandScaleCustom").apply()
+        RecorderBus.islandChanged.value += 1
+    }
     fun saveIslandColor(v: String) { islandColor = v; sp.edit().putString("islandColor", v).apply(); RecorderBus.islandChanged.value += 1 }
     fun saveIslandShowRec(v: Boolean) { islandShowRec = v; sp.edit().putBoolean("islandShowRec", v).apply(); RecorderBus.islandChanged.value += 1 }
     fun saveIslandIdle(v: Boolean) { islandIdle = v; sp.edit().putBoolean("islandIdle", v).apply(); RecorderBus.islandChanged.value += 1 }

@@ -189,6 +189,12 @@ class RecorderService : Service() {
         }, 350)
     }
 
+    private fun sizeOf(u: Uri): Long = runCatching {
+        contentResolver.query(u, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getLong(0) else 0L
+        } ?: 0L
+    }.getOrDefault(0L)
+
     private fun stopRecording(discard: Boolean = false) {
         val e = engine
         if (e == null) {
@@ -208,6 +214,8 @@ class RecorderService : Service() {
         val uri = outUri
         val mp = proj
         proj = null
+        val dur = secs
+        var info: Saved? = null
         Thread {
             e.stop()
             if (uri != null) {
@@ -216,6 +224,7 @@ class RecorderService : Service() {
                     toast("Rekaman dibuang")
                 } else if (e.hasFrames) {
                     MediaRepo.publish(this, uri)
+                    info = Saved(uri, dur, sizeOf(uri))
                     toast("Tersimpan di Koleksi")
                 } else {
                     runCatching { MediaRepo.delete(this, uri) }
@@ -227,6 +236,7 @@ class RecorderService : Service() {
             h.post {
                 finalizing = false
                 RecorderBus.ballHold.value = false
+                info?.let { RecorderBus.saved.value = it } // ringkasan di Dynamic Island
                 endIfIdle()
             }
         }.start()

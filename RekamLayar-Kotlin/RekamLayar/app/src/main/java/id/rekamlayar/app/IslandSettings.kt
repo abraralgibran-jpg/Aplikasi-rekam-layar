@@ -44,13 +44,17 @@ fun IslandSettingsScreen(p: Prefs, onBack: () -> Unit, onBall: (Boolean) -> Unit
                             else -> Alignment.TopCenter
                         },
                     )
+                    .offset(x = (p.islandX / 4).dp)
                     .padding(top = (6 + p.islandTop / 8).dp, start = 14.dp, end = 14.dp)
-                    .size(width = (104 * s).dp, height = (32 * s).dp)
+                    .size(width = (180 * s).dp, height = (32 * s).dp)
                     .clip(RoundedCornerShape(50))
                     .background(Color(p.islandColorInt).copy(alpha = p.islandAlpha / 100f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("REC", fontSize = (12 * s).sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(
+                    "REC", fontSize = (12 * s).sp, fontWeight = FontWeight.Bold,
+                    color = if (lumaOf(p.islandColorInt) > 0.6f) Color.Black else Color.White,
+                )
             }
         }
 
@@ -67,6 +71,8 @@ fun IslandSettingsScreen(p: Prefs, onBack: () -> Unit, onBall: (Boolean) -> Unit
         SwitchRow("Tampilkan Saat Merekam", "Pil ikut terlihat dan ikut terekam di video", p.islandShowRec) { p.saveIslandShowRec(it) }
         SwitchRow("Tampilkan Saat Tidak Merekam", "Ketuk pil untuk Mulai Rekam, Tangkapan Layar, dan lainnya", p.islandIdle) { p.saveIslandIdle(it) }
         SwitchRow("Animasi Gerak", "Panel tumbuh dari pil dengan gerakan membal", p.islandAnim) { p.saveIslandAnim(it) }
+
+        SetRow(Icons.Outlined.RestartAlt, "Atur Ulang Tampilan", "") { p.resetIsland() }
 
         Text(
             "Ketuk pil untuk membukanya jadi panel ikon, ketuk bagian atas panel untuk mengecilkannya lagi. Saat merekam, pil membuka panel dengan rekaman dijeda dulu, jadi panel tidak ikut terekam.",

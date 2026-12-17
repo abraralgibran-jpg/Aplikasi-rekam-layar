@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Tune
@@ -77,37 +78,65 @@ fun PickSheet(kind: String, p: Prefs, onClose: () -> Unit, onCustom: () -> Unit)
                     )
                 }
                 "ic" -> {
-                    Text("Warna Pulau", Modifier.padding(bottom = 8.dp), fontSize = 15.sp, color = pal.fg)
-                    ISLAND_COLOR.forEach { c ->
+                    val cc = p.islandColorCustom
+                    var r by remember { mutableFloatStateOf(((cc shr 16) and 255).toFloat()) }
+                    var g by remember { mutableFloatStateOf(((cc shr 8) and 255).toFloat()) }
+                    var bl by remember { mutableFloatStateOf((cc and 255).toFloat()) }
+                    val argb = (0xFF shl 24) or (r.toInt() shl 16) or (g.toInt() shl 8) or bl.toInt()
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        Text("Warna Pulau", Modifier.padding(bottom = 8.dp), fontSize = 15.sp, color = pal.fg)
+                        ISLAND_COLOR.forEach { c ->
+                            Row(
+                                Modifier.fillMaxWidth().clickable { p.saveIslandColor(c.first); onClose() }.padding(vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(Modifier.size(30.dp).clip(CircleShape).background(Color(c.third)))
+                                Spacer(Modifier.width(14.dp))
+                                Text(c.second, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = pal.fg)
+                                Box(Modifier.size(22.dp).clip(CircleShape).background(if (p.islandColor == c.first) Accent else pal.line))
+                            }
+                        }
                         Row(
-                            Modifier.fillMaxWidth().clickable { p.saveIslandColor(c.first); onClose() }.padding(vertical = 12.dp),
+                            Modifier.fillMaxWidth().clickable { p.saveIslandColorCustom(argb); onClose() }.padding(vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(Modifier.size(30.dp).clip(CircleShape).background(Color(c.third)))
+                            Box(Modifier.size(30.dp).clip(CircleShape).background(Color(argb)))
                             Spacer(Modifier.width(14.dp))
-                            Text(c.second, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = pal.fg)
-                            Box(Modifier.size(22.dp).clip(CircleShape).background(if (p.islandColor == c.first) Accent else pal.line))
+                            Text("Kustom", Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = pal.fg)
+                            Box(Modifier.size(22.dp).clip(CircleShape).background(if (p.islandColor == "custom") Accent else pal.line))
                         }
+                        Text("Merah ${r.toInt()}", Modifier.padding(top = 4.dp), fontSize = 13.sp, color = pal.mut)
+                        Slider(value = r, onValueChange = { r = it }, onValueChangeFinished = { p.saveIslandColorCustom(argb) }, valueRange = 0f..255f, colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent),)
+                        Text("Hijau ${g.toInt()}", fontSize = 13.sp, color = pal.mut)
+                        Slider(value = g, onValueChange = { g = it }, onValueChangeFinished = { p.saveIslandColorCustom(argb) }, valueRange = 0f..255f, colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent),)
+                        Text("Biru ${bl.toInt()}", fontSize = 13.sp, color = pal.mut)
+                        Slider(value = bl, onValueChange = { bl = it }, onValueChangeFinished = { p.saveIslandColorCustom(argb) }, valueRange = 0f..255f, colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent),)
+                        Text(
+                            "Berlaku untuk pil dan panel. Teks otomatis hitam di warna terang dan putih di warna gelap.",
+                            Modifier.padding(top = 6.dp), fontSize = 13.sp, color = pal.mut,
+                        )
                     }
-                    Text(
-                        "Berlaku untuk pil dan panel. Semua pilihan cukup gelap supaya teks putih terbaca.",
-                        Modifier.padding(top = 10.dp), fontSize = 13.sp, color = pal.mut,
-                    )
                 }
                 "ip" -> {
+                    var x by remember { mutableFloatStateOf(p.islandX.toFloat()) }
                     Text("Posisi Pulau", Modifier.padding(bottom = 8.dp), fontSize = 15.sp, color = pal.fg)
                     ISLAND_POS.forEach { o -> OptLine(o.second, null, null, p.islandPos == o.first) { p.saveIslandPos(o.first); onClose() } }
+                    Text("Geser Horizontal: ${x.toInt()} dp", Modifier.padding(top = 14.dp), fontSize = 15.sp, color = pal.fg)
+                    Slider(value = x, onValueChange = { x = it }, onValueChangeFinished = { p.saveIslandX(x.toInt()) }, valueRange = -200f..200f, colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent),)
                     Text(
-                        "Sisi layar tempat pil REC dan panel pulau muncul.",
-                        Modifier.padding(top = 10.dp), fontSize = 13.sp, color = pal.mut,
+                        "Kustom: geser pil ke kiri atau kanan dari sisi yang dipilih. Ketinggian diatur lewat Jarak dari Atas.",
+                        Modifier.padding(top = 6.dp), fontSize = 13.sp, color = pal.mut,
                     )
                 }
                 "is" -> {
+                    var c by remember { mutableFloatStateOf(p.islandScaleCustom.toFloat()) }
                     Text("Ukuran Pulau", Modifier.padding(bottom = 8.dp), fontSize = 15.sp, color = pal.fg)
                     ISLAND_SIZE.forEach { o -> OptLine(o.second, null, null, p.islandSize == o.first) { p.saveIslandSize(o.first); onClose() } }
+                    Text("Kustom: ${c.toInt()}%", Modifier.padding(top = 14.dp), fontSize = 15.sp, color = if (p.islandSize == "custom") Accent else pal.fg)
+                    Slider(value = c, onValueChange = { c = it }, onValueChangeFinished = { p.saveIslandScaleCustom(c.toInt()) }, valueRange = 60f..160f, colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent),)
                     Text(
-                        "Berlaku untuk pil REC dan panel jeda.",
-                        Modifier.padding(top = 10.dp), fontSize = 13.sp, color = pal.mut,
+                        "Berlaku untuk pil dan panel. Geser slider untuk memakai ukuran sendiri.",
+                        Modifier.padding(top = 6.dp), fontSize = 13.sp, color = pal.mut,
                     )
                 }
                 "ia" -> {

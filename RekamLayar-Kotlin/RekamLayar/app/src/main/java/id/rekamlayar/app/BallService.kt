@@ -89,6 +89,15 @@ class BallService : Service() {
             }
             // pengaturan tampilan pulau berubah: pasang ulang pil REC yang sedang terlihat
             scope.launch {
+                RecorderBus.saved.collect { sv ->
+                    if (sv != null) {
+                        if (ball == null) ball = IdleIsland(this@BallService) { onBallAction(it) }.also { it.show() }
+                        ball?.showSaved(sv)
+                        RecorderBus.saved.value = null
+                    }
+                }
+            }
+            scope.launch {
                 RecorderBus.islandChanged.drop(1).collect {
                     hideBall()
                     if (!RecorderBus.state.value.recording && !RecorderBus.ballHold.value) showBall()
@@ -130,6 +139,7 @@ class BallService : Service() {
                 }
             }
             "cam" -> toggleCam()
+            "summaryEnd" -> if (!Prefs(this).islandIdle) hideBall()
             "open" -> startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "off" -> {
                 Prefs(this).saveBall(false)
@@ -210,95 +220,3 @@ class BallService : Service() {
 }
 
 /** Pil REC (terlihat) di tengah atas layar, gaya Dynamic Island. Ketuk = mulai merekam. */
-class IdleIsland(private val ctx: Context, private val onAction: (String) -> Unit) {
-    private val wm = ctx.getSystemService(WindowManager::class.java)
-    private val look = IslandLook.of(Prefs(ctx))
-    private val d = ctx.resources.displayMetrics.density * look.scale
-    private val v = pillView(ctx, d, dotText("REC"), look.color).apply { alpha = look.alpha }
-    private val lp = pillParams(d, look)
-    private var shown = false
-    private var panel: View? = null
-    private var panelW = 0
-
-    private fun dp(x: Int) = (x * d).toInt()
-
-    fun show() {
-        v.setOnClickListener { if (panel == null) showPanel() else closePanel() }
-        shown = runCatching { wm.addView(v, lp) }.isSuccess
-    }
-
-    /** Ketuk pil saat tidak merekam: pil membesar jadi panel ikon (rekam, tangkapan layar, kamera, buka aplikasi, sembunyikan). */
-    private fun showPanel() {
-        hidePanelNow()
-        val accent = 0xFFF4512B.toInt()
-        val gray = 0xFF3A3A3A.toInt()
-        val camOn = Prefs(ctx).cam
-        panelW = panelWidth(ctx, d)
-        val gsz = minOf(dp(46), (panelW - dp(36)) / 5 - dp(4))
-        fun g(kind: Int, bg: Int, slash: Boolean, desc: String, a: String) =
-            islandGlyph(ctx, gsz, kind, bg, Color.WHITE, slash, desc) { closePanel(); onAction(a) }
-
-        val root = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(10), dp(18), dp(14))
-            background = GradientDrawable().apply {
-                cornerRadius = 30 * d
-                setColor(look.panelColor)
-            }
-        }
-        // kepala = tiruan pil; ketuk untuk mengecilkan panel
-        root.addView(islandHeader(ctx, d, look, dotText("REC")) { closePanel() })
-        root.addView(
-            spreadRow(
-                ctx, dp(10),
-                g(GlyphView.REC, accent, false, "Mulai rekam", "rec"),
-                g(GlyphView.SHOT, gray, false, "Tangkapan layar", "shot"),
-                g(GlyphView.VIDEO, if (camOn) accent else gray, !camOn, if (camOn) "Matikan kamera" else "Nyalakan kamera", "cam"),
-                g(GlyphView.APP, gray, false, "Buka aplikasi", "open"),
-                g(GlyphView.CLOSE, gray, false, "Sembunyikan pulau", "off"),
-            ),
-        )
-
-        // ketuk di luar panel = tutup
-        root.setOnTouchListener { _, e ->
-            if (e.action == MotionEvent.ACTION_OUTSIDE) closePanel()
-            false
-        }
-        val mp = WindowManager.LayoutParams(
-            panelW, WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.TOP or look.side
-            x = look.x(d)
-            y = look.y(d)
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-        }
-        prepareIn(root, look, panelW, (104 * d).toInt())
-        if (runCatching { wm.addView(root, mp) }.isSuccess) {
-            panel = root
-            v.alpha = 0f // pil sudah "menjadi" panel
-            playIn(root, look)
-        }
-    }
-
-    private fun hidePanelNow() {
-        panel?.let { runCatching { wm.removeView(it) } }
-        panel = null
-    }
-
-    private fun closePanel() {
-        val r = panel ?: return
-        panel = null
-        v.alpha = look.alpha // panel mengecil kembali jadi pil
-        animateOut(r, look) { runCatching { wm.removeView(r) } }
-    }
-
-    fun hide() {
-        hidePanelNow()
-        if (shown) runCatching { wm.removeView(v) }
-        shown = false
-    }
-}
