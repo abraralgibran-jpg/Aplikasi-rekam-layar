@@ -42,8 +42,7 @@ val UI_ACCENT = 0xFFF4512B.toInt()
 
 fun hms(s: Int): String = "%02d:%02d:%02d".format(s / 3600, s % 3600 / 60, s % 60)
 
-fun sizeText(b: Long): String =
-    if (b >= 1_000_000_000L) "%.1f GB".format(Locale.US, b / 1e9) else "%.1f MB".format(Locale.US, b / 1e6)
+// sizeText ada di Data.kt
 
 fun pillParams(d: Float, look: IslandLook): WindowManager.LayoutParams = WindowManager.LayoutParams(
     (PILL_W * d).toInt(), (PILL_H * d).toInt(),

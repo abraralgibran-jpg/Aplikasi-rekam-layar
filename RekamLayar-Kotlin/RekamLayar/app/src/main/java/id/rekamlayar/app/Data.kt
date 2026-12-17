@@ -26,11 +26,11 @@ data class Preset(
 )
 
 val PRESETS = listOf(
-    // mbps = bitrate setara H.264; kalau memakai HEVC, bitrate otomatis jadi ±75% (kualitas sama, file jauh lebih kecil)
-    Preset("uhd", "Ultra HD", "2k 60FPS", 1440, 16, 60),
-    Preset("fhd", "FHD", "1080P 60FPS", 1080, 12, 60, "Sangat cocok untuk dibagikan di YouTube, IG, TikTok, dll."),
-    Preset("hd", "HD", "720P 30FPS", 720, 8, 30),
-    Preset("sd", "SD", "480P 30FPS", 480, 2, 30),
+    // mbps = bitrate setara H.264; bitrate dipakai penuh untuk HEVC maupun H.264 (bersih tanpa bintik/noise)
+    Preset("uhd", "Ultra HD", "2k 60FPS", 1440, 28, 60),
+    Preset("fhd", "FHD", "1080P 60FPS", 1080, 18, 60, "Sangat cocok untuk dibagikan di YouTube, IG, TikTok, dll."),
+    Preset("hd", "HD", "720P 30FPS", 720, 10, 30),
+    Preset("sd", "SD", "480P 30FPS", 480, 4, 30),
     Preset("umum", "Umum", "360P 20FPS", 360, 2, 20),
 )
 val AUDIO_OPTS = listOf(

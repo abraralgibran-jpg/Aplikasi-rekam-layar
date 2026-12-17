@@ -171,7 +171,7 @@ class ScreenEngine(
                 val caps = enc.codecInfo.getCapabilitiesForType(mime)
                 val vc = caps.videoCapabilities
                 val size = fit(vc, w, h)
-                val target = if (isHevc) (bitrate * 0.75).toInt() else bitrate
+                val target = bitrate // HEVC pun diberi bitrate penuh: lebih bersih, tanpa blok/bintik
                 val br = target.coerceIn(vc.bitrateRange.lower, vc.bitrateRange.upper)
                 val fr = runCatching {
                     min(fps.toDouble(), vc.getSupportedFrameRatesFor(size.first, size.second).upper).toInt()
@@ -186,7 +186,7 @@ class ScreenEngine(
                     setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                     setInteger(MediaFormat.KEY_BIT_RATE, br)
                     setInteger(MediaFormat.KEY_FRAME_RATE, fr)
-                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1) // keyframe tiap 1 dtk: gambar cepat pulih, tidak "kotor" setelah adegan bergerak
                     // layar diam tetap menghasilkan frame supaya durasi video benar
                     setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 500_000L)
                     if (full) {

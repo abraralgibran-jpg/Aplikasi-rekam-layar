@@ -247,13 +247,24 @@ fun ItemRow(m: Item, onPlay: () -> Unit, onTrim: () -> Unit, onDelete: () -> Uni
     }
 }
 
+/** Cache thumbnail di memori: gulir bolak-balik tidak memuat ulang gambar (tidak tersendat). */
+object ThumbCache {
+    private val c = object : android.util.LruCache<String, Bitmap>(24 * 1024 * 1024) {
+        override fun sizeOf(k: String, v: Bitmap) = v.byteCount
+    }
+    fun get(k: String): Bitmap? = c.get(k)
+    fun put(k: String, v: Bitmap) { c.put(k, v) }
+}
+
 @Composable
 fun Thumb(m: Item) {
     val ctx = LocalContext.current
-    val bmp by produceState<Bitmap?>(null, m.uri) {
+    val key = m.uri.toString()
+    val bmp by produceState<Bitmap?>(ThumbCache.get(key), m.uri) {
+        if (value != null) return@produceState
         value = withContext(Dispatchers.IO) {
-            runCatching { ctx.contentResolver.loadThumbnail(m.uri, android.util.Size(480, 480), null) }.getOrNull()
-        }
+            runCatching { ctx.contentResolver.loadThumbnail(m.uri, android.util.Size(300, 300), null) }.getOrNull()
+        }?.also { ThumbCache.put(key, it) }
     }
     Box(
         Modifier.size(82.dp).clip(RoundedCornerShape(14.dp)).background(pal.gray),

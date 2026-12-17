@@ -111,7 +111,7 @@ private val blurSupported: Boolean get() = Build.VERSION.SDK_INT >= 31
 fun GlassSurface(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(32.dp),
-    blur: Dp = 24.dp,
+    blur: Dp = 14.dp, // lebih ringan di GPU = gulir lebih mulus
     content: @Composable BoxScope.() -> Unit,
 ) {
     val layer = LocalBackdrop.current
