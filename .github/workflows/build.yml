@@ -39,11 +39,14 @@ jobs:
           SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
         run: |
           if [ -n "$SIGNING_KEY_BASE64" ]; then
-            echo "$SIGNING_KEY_BASE64" | base64 -d > "$PROJECT_DIR/app/release-key.jks"
+            printf '%s' "$SIGNING_KEY_BASE64" | tr -d ' \n\r\t"' | base64 -d > "$PROJECT_DIR/app/release-key.jks" \
+              || { echo "::error::SIGNING_KEY_BASE64 bukan base64 yang valid. Buat ulang dengan: base64 -w 0 kunci.jks"; exit 1; }
+            keytool -list -keystore "$PROJECT_DIR/app/release-key.jks" -storepass "${{ secrets.KEYSTORE_PASSWORD }}" > /dev/null \
+              || { echo "::error::Keystore tidak bisa dibuka. Cek KEYSTORE_PASSWORD atau isi secret."; exit 1; }
             echo "Keystore terpasang"
           else
             echo "Secret kunci tidak ada, memakai kunci debug"
-          fi
+          fi 
 
       - name: Build release APK
         working-directory: ${{ env.PROJECT_DIR }}
