@@ -46,15 +46,21 @@ fun IslandSettingsScreen(p: Prefs, onBack: () -> Unit, onBall: (Boolean) -> Unit
                     )
                     .offset(x = (p.islandX / 4).dp)
                     .padding(top = (6 + p.islandTop / 8).dp, start = 14.dp, end = 14.dp)
-                    .size(width = (180 * s).dp, height = (32 * s).dp)
+                    .size(width = (100 * s).dp, height = (26 * s).dp)
                     .clip(RoundedCornerShape(50))
                     .background(Color(p.islandColorInt).copy(alpha = p.islandAlpha / 100f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    "REC", fontSize = (12 * s).sp, fontWeight = FontWeight.Bold,
-                    color = if (lumaOf(p.islandColorInt) > 0.6f) Color.Black else Color.White,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "REC", fontSize = (11 * s).sp, fontWeight = FontWeight.Bold,
+                        color = if (lumaOf(p.islandColorInt) > 0.6f) Color.Black else Color.White,
+                    )
+                    Box(
+                        Modifier.padding(start = 5.dp).size((7 * s).dp).clip(RoundedCornerShape(50))
+                            .background(Color(0xFFFFC107)),
+                    )
+                }
             }
         }
 
@@ -75,7 +81,7 @@ fun IslandSettingsScreen(p: Prefs, onBack: () -> Unit, onBall: (Boolean) -> Unit
         SetRow(Icons.Outlined.RestartAlt, "Atur Ulang Tampilan", "") { p.resetIsland() }
 
         Text(
-            "Ketuk pil untuk membukanya jadi panel ikon, ketuk bagian atas panel untuk mengecilkannya lagi. Saat merekam, pil membuka panel dengan rekaman dijeda dulu, jadi panel tidak ikut terekam.",
+            "Pil simpel: REC dengan titik kuning saat siap, REC dan detik saat merekam. Ketuk pil untuk membuka semua menu. Saat merekam, rekaman dijeda dulu supaya panel tidak ikut terekam.",
             Modifier.padding(start = 4.dp, top = 16.dp, bottom = 120.dp), fontSize = 13.sp, color = pal.mut,
         )
     }

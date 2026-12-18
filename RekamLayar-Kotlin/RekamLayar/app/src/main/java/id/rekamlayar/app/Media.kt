@@ -3,9 +3,11 @@ package id.rekamlayar.app
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.graphics.Bitmap
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.net.Uri
 import android.provider.MediaStore
@@ -87,15 +89,68 @@ object MediaRepo {
     fun delete(ctx: Context, uri: Uri): Boolean = ctx.contentResolver.delete(uri, null, null) > 0
 }
 
-/** Pangkas dan ambil audio tanpa encode ulang (cepat, kualitas tetap; potong di keyframe terdekat). */
+/**
+ * Semua alat edit bekerja di dalam aplikasi, memakai API bawaan Android (tanpa pihak ketiga).
+ * Pangkas, ambil audio, hapus suara, dan putar tidak encode ulang (cepat, kualitas tetap).
+ * Kecepatan mengubah penanda waktu frame (hasil tanpa suara). Ambil gambar menyimpan satu frame ke PNG.
+ */
 object VideoTools {
     fun trim(ctx: Context, src: Uri, startMs: Long, endMs: Long): Uri =
-        make(ctx, Kind.VIDEO) { out -> remux(ctx, src, out, startMs, endMs, true) }
+        make(ctx, Kind.VIDEO) { out -> remux(ctx, src, out, startMs, endMs, video = true) }
 
     fun extractAudio(ctx: Context, src: Uri): Uri =
-        make(ctx, Kind.AUDIO) { out -> remux(ctx, src, out, 0L, Long.MAX_VALUE, false) }
+        make(ctx, Kind.AUDIO) { out -> remux(ctx, src, out, 0L, Long.MAX_VALUE, video = false) }
 
-    private fun make(ctx: Context, k: Kind, body: (Uri) -> Unit): Uri {
+    fun mute(ctx: Context, src: Uri): Uri =
+        make(ctx, Kind.VIDEO) { out -> remux(ctx, src, out, 0L, Long.MAX_VALUE, video = true, audio = false) }
+
+    fun rotate(ctx: Context, src: Uri, deg: Int): Uri =
+        make(ctx, Kind.VIDEO) { out -> remux(ctx, src, out, 0L, Long.MAX_VALUE, video = true, rotateBy = deg) }
+
+    fun speed(ctx: Context, src: Uri, factor: Double): Uri =
+        make(ctx, Kind.VIDEO) { out ->
+            remux(ctx, src, out, 0L, Long.MAX_VALUE, video = true, audio = false, speed = factor)
+        }
+
+    fun frame(ctx: Context, src: Uri, ms: Long): Uri {
+        val mr = MediaMetadataRetriever()
+        try {
+            mr.setDataSource(ctx, src)
+            val bmp = mr.getFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST)
+                ?: throw IllegalStateException("Gagal mengambil gambar dari video")
+            return make(ctx, Kind.IMAGE) { out ->
+                val ok = ctx.contentResolver.openOutputStream(out)?.use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    ?: throw IllegalStateException("Gagal menyimpan gambar")
+                if (!ok) throw IllegalStateException("Gagal menyimpan gambar")
+            }
+        } finally {
+            runCatching { mr.release() }
+        }
+    }
+
+    /** Arah putar (derajat) dan durasi (mikrodetik) sebuah video; dipakai alat edit lain. */
+    fun rotationOf(ctx: Context, src: Uri): Int {
+        val mr = MediaMetadataRetriever()
+        val r = runCatching {
+            mr.setDataSource(ctx, src)
+            mr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+        }.getOrDefault(0)
+        runCatching { mr.release() }
+        return r
+    }
+
+    fun durationUs(ctx: Context, src: Uri): Long {
+        val mr = MediaMetadataRetriever()
+        val r = runCatching {
+            mr.setDataSource(ctx, src)
+            (mr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) * 1000L
+        }.getOrDefault(0L)
+        runCatching { mr.release() }
+        return r
+    }
+
+    /** Buat file keluaran baru di Koleksi, isi lewat [body]; kalau gagal file dibuang. */
+    fun make(ctx: Context, k: Kind, body: (Uri) -> Unit): Uri {
         val out = MediaRepo.create(ctx, k) ?: throw IllegalStateException("Gagal membuat file")
         try {
             body(out)
@@ -107,7 +162,10 @@ object VideoTools {
         return out
     }
 
-    private fun remux(ctx: Context, src: Uri, out: Uri, startMs: Long, endMs: Long, video: Boolean) {
+    private fun remux(
+        ctx: Context, src: Uri, out: Uri, startMs: Long, endMs: Long, video: Boolean,
+        audio: Boolean = true, rotateBy: Int = 0, speed: Double = 1.0,
+    ) {
         val ex = MediaExtractor()
         val pfd = ctx.contentResolver.openFileDescriptor(out, "rw")
             ?: throw IllegalStateException("Gagal membuka file")
@@ -117,17 +175,31 @@ object VideoTools {
             ex.setDataSource(ctx, src, null)
             val map = HashMap<Int, Int>()
             var hasAudio = false
+            var hasVideo = false
             for (i in 0 until ex.trackCount) {
                 val f = ex.getTrackFormat(i)
                 val mime = f.getString(MediaFormat.KEY_MIME) ?: continue
                 val isAudio = mime.startsWith("audio/")
-                if (isAudio || (video && mime.startsWith("video/"))) {
+                val isVideo = mime.startsWith("video/")
+                if (isAudio && audio) hasAudio = true
+                if (isVideo && video) hasVideo = true
+                if ((isAudio && audio) || (isVideo && video)) {
                     ex.selectTrack(i)
                     map[i] = mux.addTrack(f)
-                    if (isAudio) hasAudio = true
                 }
             }
             if (!video && !hasAudio) throw IllegalStateException("Video ini tidak punya suara")
+            if (video && !hasVideo) throw IllegalStateException("Video tidak bisa diproses")
+            if (video) {
+                // pertahankan arah putar video asli, lalu tambah putaran yang diminta
+                val mr = MediaMetadataRetriever()
+                val cur = runCatching {
+                    mr.setDataSource(ctx, src)
+                    mr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                }.getOrDefault(0)
+                runCatching { mr.release() }
+                mux.setOrientationHint(((cur + rotateBy) % 360 + 360) % 360)
+            }
             mux.start(); started = true
             if (startMs > 0) ex.seekTo(startMs * 1000, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
             val endUs = if (endMs >= Long.MAX_VALUE / 2000) Long.MAX_VALUE else endMs * 1000
@@ -140,7 +212,8 @@ object VideoTools {
                 val t = ex.sampleTime
                 if (t > endUs) break
                 if (base < 0) base = t
-                info.set(0, n, max(0L, t - base), ex.sampleFlags)
+                val ts = max(0L, ((t - base) / speed).toLong())
+                info.set(0, n, ts, ex.sampleFlags)
                 val track = map[ex.sampleTrackIndex] ?: break
                 mux.writeSampleData(track, buf, info)
                 ex.advance()

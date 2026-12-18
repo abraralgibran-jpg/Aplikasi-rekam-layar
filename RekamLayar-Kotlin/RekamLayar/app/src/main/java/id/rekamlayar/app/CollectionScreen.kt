@@ -16,6 +16,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
@@ -154,12 +158,7 @@ fun CollectionScreen(refresh: Int, toast: (String) -> Unit, onPlay: (Item) -> Un
                         bump++
                     }
                 }
-                else -> {
-                    val i = Intent(Intent.ACTION_EDIT).setDataAndType(m.uri, "video/*")
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                    runCatching { ctx.startActivity(Intent.createChooser(i, "Edit dengan")) }
-                        .onFailure { toast("Tidak ada aplikasi editor video") }
-                }
+                else -> toast("Buka tab Edit untuk mengolah video")
             }
         }
     }
@@ -287,30 +286,73 @@ fun Thumb(m: Item) {
     }
 }
 
+/** Pilih video: lembar bawah berisi kotak thumbnail + durasi (tanpa daftar teks). */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PickDialog(title: String, list: List<Item>, onDismiss: () -> Unit, onPick: (Item) -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = pal.card,
-        title = { Text(title, color = pal.fg) },
-        text = {
-            if (list.isEmpty()) {
-                Text("Belum ada video. Tekan tombol + untuk merekam.", color = pal.mut)
-            } else {
-                LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    items(list, key = { it.uri.toString() }) { m ->
-                        Text(
-                            m.name.substringBeforeLast('.') + "   ·   " + mmss((m.durMs / 1000).toInt()),
-                            Modifier.fillMaxWidth().clickable { onPick(m) }.padding(vertical = 12.dp),
-                            color = pal.fg,
-                        )
-                    }
+fun PickDialog(
+    title: String, list: List<Item>, onDismiss: () -> Unit,
+    icon: ImageVector? = null, onPick: (Item) -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = pal.sheet) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            Row(Modifier.padding(start = 4.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (icon != null) {
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(Accent.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(icon, title, Modifier.size(22.dp), tint = Accent) }
+                } else {
+                    Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = pal.fg)
                 }
             }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal", color = pal.mut) } },
-    )
+            if (list.isEmpty()) {
+                Text("Belum ada video. Tekan tombol + untuk merekam.", Modifier.padding(vertical = 24.dp), color = pal.mut)
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    modifier = Modifier.heightIn(max = 460.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    gridItems(list, key = { it.uri.toString() }) { m -> VideoCell(m) { onPick(m) } }
+                }
+            }
+        }
+    }
+}
+
+/** Thumbnail memenuhi kotak (memakai cache yang sama dengan Thumb). */
+@Composable
+fun ThumbBox(m: Item, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    val key = m.uri.toString()
+    val bmp by produceState<Bitmap?>(ThumbCache.get(key), m.uri) {
+        if (value != null) return@produceState
+        value = withContext(Dispatchers.IO) {
+            runCatching { ctx.contentResolver.loadThumbnail(m.uri, android.util.Size(300, 300), null) }.getOrNull()
+        }?.also { ThumbCache.put(key, it) }
+    }
+    Box(modifier.background(pal.gray), contentAlignment = Alignment.Center) {
+        bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+    }
+}
+
+/** Kotak video: thumbnail + durasi di pojok kanan bawah. */
+@Composable
+fun VideoCell(m: Item, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(modifier.aspectRatio(0.8f).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick)) {
+        ThumbBox(m, Modifier.fillMaxSize())
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))))
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+            Text(
+                mmss((m.durMs / 1000).toInt()), Modifier.align(Alignment.BottomEnd),
+                fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

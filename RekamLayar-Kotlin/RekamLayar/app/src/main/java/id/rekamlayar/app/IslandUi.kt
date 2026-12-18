@@ -29,8 +29,8 @@ import android.widget.Toast
 import java.util.Locale
 
 /** Ukuran pil (dp, sebelum skala ukuran pulau). */
-const val PILL_W = 264
-const val PILL_H = 44
+const val PILL_W = 136
+const val PILL_H = 36
 const val PILL_IDLE = 0
 const val PILL_REC = 1
 const val PILL_PAUSED = 2
@@ -38,6 +38,7 @@ const val PILL_PAUSED = 2
 val UI_RED = 0xFFFF3B30.toInt()
 val UI_ORANGE = 0xFFFFA000.toInt()
 val UI_GREEN = 0xFF2ECC71.toInt()
+val UI_YELLOW = 0xFFFFC107.toInt()
 val UI_ACCENT = 0xFFF4512B.toInt()
 
 fun hms(s: Int): String = "%02d:%02d:%02d".format(s / 3600, s % 3600 / 60, s % 60)
@@ -134,24 +135,32 @@ class IslandUi(val ctx: Context, val d: Float, var look: IslandLook) {
 
     // ------------------------------------------------------------------ pil
 
-    /** Isi pil: [ikon] | teks | [gear], atau [titik] REC | waktu | [gear]. */
+    /**
+     * Isi pil (simpel, ketuk pil untuk membuka semua menu):
+     * - tidak merekam : REC + titik kuning
+     * - merekam       : titik merah + REC + waktu (mm:ss, atau hh:mm:ss kalau sudah lewat 1 jam)
+     * - dijeda        : titik oranye + PAUSED
+     */
+    @Suppress("UNUSED_PARAMETER")
     fun pillContent(mode: Int, time: String, onGear: (() -> Unit)?): View {
-        val r = row(intArrayOf(8, 0, 8, 0))
+        val r = row(intArrayOf(10, 0, 10, 0))
+        r.gravity = Gravity.CENTER
         r.layoutParams = FrameLayout.LayoutParams(dp(PILL_W), dp(PILL_H))
-        if (mode == PILL_IDLE) {
-            r.addView(glyph(32, GlyphView.VIDEO, UI_RED, Color.WHITE))
-            r.addView(sep())
-            r.addView(text("Ketuk untuk mulai rekam", 11.5f).apply { gravity = Gravity.CENTER }, lp(0, wrap, 1f))
-            r.addView(sep())
-        } else {
-            val rec = mode == PILL_REC
-            r.addView(dot(10, if (rec) UI_RED else UI_ORANGE))
-            r.addView(text(if (rec) "REC" else "PAUSED", 14f, if (rec) fg else UI_ORANGE))
-            r.addView(sep())
-            r.addView(text(time, 14f).apply { gravity = Gravity.CENTER }, lp(0, wrap, 1f))
-            r.addView(sep())
+        when (mode) {
+            PILL_IDLE -> {
+                r.addView(text("REC", 13f))
+                r.addView(dot(9, UI_YELLOW))
+            }
+            PILL_REC -> {
+                r.addView(dot(9, UI_RED))
+                r.addView(text("REC", 13f))
+                r.addView(text(if (time.startsWith("00:")) time.substring(3) else time, 13f), lp(start = dp(6)))
+            }
+            else -> {
+                r.addView(dot(9, UI_ORANGE))
+                r.addView(text("PAUSED", 13f, UI_ORANGE))
+            }
         }
-        r.addView(glyph(30, GlyphView.GEAR, Color.TRANSPARENT, fg, false, "Pengaturan pulau", onGear))
         return r
     }
 
@@ -597,7 +606,7 @@ class Island(
         v.onGear = { tapped(true) }
         v.render()
         v.alpha = if (ui.look.showRec) 1f else 0f // transparan supaya tidak terekam
-        v.setOnClickListener { tapped(false) }
+        v.setOnClickListener { tapped(true) } // ketuk pil = jeda lalu buka semua menu
         shown = runCatching { wm.addView(v, lp) }.isSuccess
     }
 
@@ -739,7 +748,7 @@ class IdleIsland(private val ctx: Context, private val onAction: (String) -> Uni
         v.onGear = { openTools() }
         v.render()
         v.alpha = ui.look.alpha
-        v.setOnClickListener { onAction("rec") }
+        v.setOnClickListener { openTools() } // ketuk pil = buka semua menu (tombol Rekam ada di dalamnya)
         shown = runCatching { wm.addView(v, lp) }.isSuccess
     }
 

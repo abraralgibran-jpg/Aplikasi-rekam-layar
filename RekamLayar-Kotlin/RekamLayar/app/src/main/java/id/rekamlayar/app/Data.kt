@@ -81,6 +81,12 @@ class Prefs(ctx: Context) {
             sp.edit().putBoolean("mig_fhd", true).apply()
         }
     }
+    init {
+        // pil simpel: saat merekam tampil "REC + detik" (sekali, nyalakan pilihan "Tampilkan Saat Merekam")
+        if (!sp.getBoolean("mig_pill2", false)) {
+            sp.edit().putBoolean("islandShowRec", true).putBoolean("mig_pill2", true).apply()
+        }
+    }
     var quality by mutableStateOf(sp.getString("quality", "fhd") ?: "fhd")
         private set
     var audio by mutableStateOf(sp.getString("audio", "device") ?: "device")
@@ -103,7 +109,7 @@ class Prefs(ctx: Context) {
         private set
     var islandColor by mutableStateOf(sp.getString("islandColor", "black") ?: "black")
         private set
-    var islandShowRec by mutableStateOf(sp.getBoolean("islandShowRec", false)) // pil terlihat (dan terekam) saat merekam
+    var islandShowRec by mutableStateOf(sp.getBoolean("islandShowRec", true)) // pil terlihat (dan terekam) saat merekam
         private set
     var islandIdle by mutableStateOf(sp.getBoolean("islandIdle", true)) // pil terlihat saat tidak merekam
         private set

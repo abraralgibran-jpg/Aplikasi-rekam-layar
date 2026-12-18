@@ -109,7 +109,7 @@ fun HelpDialog(onDismiss: () -> Unit) {
         text = {
             Text(
                 "• Tombol + di tengah: atur posisi layar, resolusi, FPS, suara, dan format, lalu tekan Mulai Perekaman. Aplikasi akan kembali ke layar utama.\n\n" +
-                    "• Pulau Mengambang: pil REC di tengah atas layar. Ketuk untuk mulai merekam; pilnya langsung hilang supaya tidak terekam. Saat merekam ia tidak terlihat dan tidak ikut terekam; ketuk bagian tengah atas layar untuk menjeda, lalu atur suara perangkat/mikrofon, Lanjut, atau Berhenti (Simpan/Buang).\n\n" +
+                    "• Pulau Mengambang: pil kecil di tengah atas layar. Siap merekam: tulisan REC dengan titik kuning. Ketuk untuk membuka semua menu (Rekam, Tangkapan Layar, Kamera, dll). Saat merekam: REC dan detiknya; ketuk untuk menjeda dan membuka menu (suara, Lanjut, Stop). Pil ikut terekam di video; matikan lewat Dynamic Island > Tampilkan Saat Merekam.\n\n" +
                     "• Panel Notifikasi: tombol Mulai Rekam dan Tangkapan Layar di bilah notifikasi.\n\n" +
                     "• Video: putar, bagikan, atau hapus hasil rekaman.\n\n" +
                     "• Edit: pangkas video tanpa kehilangan kualitas atau ambil audionya ke M4A.\n\n" +
