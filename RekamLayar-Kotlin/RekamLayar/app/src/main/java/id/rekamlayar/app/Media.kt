@@ -11,6 +11,7 @@ import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.net.Uri
 import android.provider.MediaStore
+import java.io.File
 import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -95,20 +96,20 @@ object MediaRepo {
  * Kecepatan mengubah penanda waktu frame (hasil tanpa suara). Ambil gambar menyimpan satu frame ke PNG.
  */
 object VideoTools {
-    fun trim(ctx: Context, src: Uri, startMs: Long, endMs: Long): Uri =
-        make(ctx, Kind.VIDEO) { out -> remux(ctx, src, out, startMs, endMs, video = true) }
+    fun trim(ctx: Context, src: Uri, startMs: Long, endMs: Long, temp: Boolean = false): Uri =
+        make(ctx, Kind.VIDEO, temp) { out -> remux(ctx, src, out, startMs, endMs, video = true) }
 
     fun extractAudio(ctx: Context, src: Uri): Uri =
         make(ctx, Kind.AUDIO) { out -> remux(ctx, src, out, 0L, Long.MAX_VALUE, video = false) }
 
-    fun mute(ctx: Context, src: Uri): Uri =
-        make(ctx, Kind.VIDEO) { out -> remux(ctx, src, out, 0L, Long.MAX_VALUE, video = true, audio = false) }
+    fun mute(ctx: Context, src: Uri, temp: Boolean = false): Uri =
+        make(ctx, Kind.VIDEO, temp) { out -> remux(ctx, src, out, 0L, Long.MAX_VALUE, video = true, audio = false) }
 
-    fun rotate(ctx: Context, src: Uri, deg: Int): Uri =
-        make(ctx, Kind.VIDEO) { out -> remux(ctx, src, out, 0L, Long.MAX_VALUE, video = true, rotateBy = deg) }
+    fun rotate(ctx: Context, src: Uri, deg: Int, temp: Boolean = false): Uri =
+        make(ctx, Kind.VIDEO, temp) { out -> remux(ctx, src, out, 0L, Long.MAX_VALUE, video = true, rotateBy = deg) }
 
-    fun speed(ctx: Context, src: Uri, factor: Double): Uri =
-        make(ctx, Kind.VIDEO) { out ->
+    fun speed(ctx: Context, src: Uri, factor: Double, temp: Boolean = false): Uri =
+        make(ctx, Kind.VIDEO, temp) { out ->
             remux(ctx, src, out, 0L, Long.MAX_VALUE, video = true, audio = false, speed = factor)
         }
 
@@ -149,8 +150,34 @@ object VideoTools {
         return r
     }
 
-    /** Buat file keluaran baru di Koleksi, isi lewat [body]; kalau gagal file dibuang. */
-    fun make(ctx: Context, k: Kind, body: (Uri) -> Unit): Uri {
+    /** Salin hasil edit sementara ([tmp]) ke Koleksi sebagai video baru. */
+    fun saveCopy(ctx: Context, tmp: Uri): Uri = make(ctx, Kind.VIDEO) { out ->
+        val input = ctx.contentResolver.openInputStream(tmp)
+            ?: throw IllegalStateException("Gagal membaca hasil edit")
+        input.use { i ->
+            ctx.contentResolver.openOutputStream(out)?.use { o -> i.copyTo(o) }
+                ?: throw IllegalStateException("Gagal menyimpan")
+        }
+    }
+
+    /**
+     * Buat file keluaran baru lalu isi lewat [body]; kalau gagal file dibuang.
+     * [temp] = true: file sementara di cache (untuk editor, baru masuk Koleksi saat Simpan).
+     */
+    fun make(ctx: Context, k: Kind, temp: Boolean = false, body: (Uri) -> Unit): Uri {
+        if (temp) {
+            val dir = File(ctx.cacheDir, "edit").apply { mkdirs() }
+            val f = File(dir, "e_" + System.nanoTime() + ".mp4")
+            f.createNewFile()
+            val u = Uri.fromFile(f)
+            try {
+                body(u)
+            } catch (e: Exception) {
+                runCatching { f.delete() }
+                throw e
+            }
+            return u
+        }
         val out = MediaRepo.create(ctx, k) ?: throw IllegalStateException("Gagal membuat file")
         try {
             body(out)

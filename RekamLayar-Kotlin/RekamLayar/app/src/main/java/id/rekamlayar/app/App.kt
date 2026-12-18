@@ -58,6 +58,7 @@ fun App(act: ComponentActivity) {
     var custom by remember { mutableStateOf(false) }
     var help by remember { mutableStateOf(false) }
     var player by remember { mutableStateOf<Item?>(null) }
+    var editing by remember { mutableStateOf<Item?>(null) }
     var notifOn by remember { mutableStateOf(p.notif && notifGranted(act)) }
 
     fun toast(m: String) {
@@ -163,7 +164,7 @@ fun App(act: ComponentActivity) {
             Box(Modifier.fillMaxSize().recordBackdrop(backdrop).background(pal.bg).statusBarsPadding()) {
                 when (tab) {
                     0 -> CollectionScreen(changes, { toast(it) }) { player = it }
-                    1 -> EditScreen(changes, { toast(it) }) { player = it }
+                    1 -> EditScreen(changes, { toast(it) }) { editing = it }
                     3 -> ProfileScreen(p, changes)
                     else -> if (island) {
                         IslandSettingsScreen(p, onBack = { island = false }, onBall = { toggleBall(it) }, onOpen = { sheet = it })
@@ -215,6 +216,7 @@ fun App(act: ComponentActivity) {
             if (it.kind == Kind.IMAGE) ImageViewerScreen(it) { player = null }
             else PlayerScreen(it) { player = null }
         }
+        editing?.let { EditorScreen(it, { s -> toast(s) }) { editing = null } }
     }
 
     sheet?.let { k ->

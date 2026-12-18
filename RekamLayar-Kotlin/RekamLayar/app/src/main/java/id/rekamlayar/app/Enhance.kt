@@ -34,8 +34,8 @@ object Enhancer {
     const val NORMAL = 1
     const val STRONG = 2
 
-    fun enhance(ctx: Context, src: Uri, level: Int, onProgress: (Int) -> Unit): Uri =
-        VideoTools.make(ctx, Kind.VIDEO) { out -> process(ctx, src, out, level, onProgress) }
+    fun enhance(ctx: Context, src: Uri, level: Int, temp: Boolean = false, onProgress: (Int) -> Unit): Uri =
+        VideoTools.make(ctx, Kind.VIDEO, temp) { out -> process(ctx, src, out, level, onProgress) }
 
     private fun process(ctx: Context, src: Uri, out: Uri, level: Int, onProgress: (Int) -> Unit) {
         val ex = MediaExtractor()

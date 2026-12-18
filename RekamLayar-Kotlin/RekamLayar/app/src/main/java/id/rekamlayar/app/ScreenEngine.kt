@@ -81,6 +81,19 @@ class ScreenEngine(
     private var aThread: Thread? = null
     private var outW = w // ukuran akhir setelah disesuaikan dengan encoder
     private var outH = h
+    private var codecName = ""
+    @Volatile private var vFrames = 0L
+    @Volatile private var vBytes = 0L
+    @Volatile private var vLastT = 0L
+
+    /** Ringkasan hasil rekaman (ukuran, codec, fps dan bitrate nyata) untuk dicek setelah berhenti. */
+    fun stats(): String {
+        val sec = vLastT / 1_000_000.0
+        if (vFrames < 2 || sec <= 0.0) return ""
+        return "%dx%d · %s · %.0f fps · %.1f Mbps".format(
+            java.util.Locale.US, outW, outH, codecName, vFrames / sec, vBytes * 8 / sec / 1_000_000.0,
+        )
+    }
 
     fun start() {
         baseUs = System.nanoTime() / 1000
@@ -187,8 +200,9 @@ class ScreenEngine(
                     setInteger(MediaFormat.KEY_BIT_RATE, br)
                     setInteger(MediaFormat.KEY_FRAME_RATE, fr)
                     setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1) // keyframe tiap 1 dtk: gambar cepat pulih, tidak "kotor" setelah adegan bergerak
-                    // layar diam tetap menghasilkan frame supaya durasi video benar
-                    setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 500_000L)
+                    // layar diam tetap menghasilkan frame sesuai fps (frame ulang hampir tanpa bit di VBR):
+                    // irama frame tetap rata, bukan 2 fps saat layar diam
+                    setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 1_000_000L / max(1, fr))
                     if (full) {
                         if (profileOk) setInteger(MediaFormat.KEY_PROFILE, wantProfile)
                         if (vbrOk) setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
@@ -196,12 +210,16 @@ class ScreenEngine(
                         setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
                         setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
                         setFloat("max-fps-to-encoder", fr.toFloat())
+                        // minta encoder berjalan pada kecepatan fps penuh dan berprioritas realtime (tidak dibatasi hemat daya)
+                        setInteger(MediaFormat.KEY_OPERATING_RATE, fr)
+                        setInteger(MediaFormat.KEY_PRIORITY, 0)
                     }
                 }
                 enc.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 val surface = enc.createInputSurface()
                 outW = size.first
                 outH = size.second
+                codecName = if (isHevc) "HEVC" else "H.264"
                 Log.i(TAG, "encoder: $mime ${size.first}x${size.second} ${br / 1000}kbps ${fr}fps vbr=${vbrOk && full}")
                 return enc to surface
             } catch (e: Exception) {
@@ -332,11 +350,15 @@ class ScreenEngine(
                         buf.limit(info.offset + info.size)
                         synchronized(lock) { muxer?.writeSampleData(vTrack, buf, info) }
                         hasFrames = true
+                        vFrames++
+                        vBytes += info.size
+                        vLastT = t
                     }
                     enc.releaseOutputBuffer(i, false)
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
                 }
             }
+            Log.i(TAG, "hasil: " + stats())
         } catch (e: Exception) {
             Log.e(TAG, "videoLoop", e)
         }

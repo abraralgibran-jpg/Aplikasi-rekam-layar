@@ -225,7 +225,7 @@ class RecorderService : Service() {
                 } else if (e.hasFrames) {
                     MediaRepo.publish(this, uri)
                     info = Saved(uri, dur, sizeOf(uri))
-                    toast("Tersimpan di Koleksi")
+                    toast(listOf("Tersimpan di Koleksi", e.stats()).filter { it.isNotEmpty() }.joinToString("\n"))
                 } else {
                     runCatching { MediaRepo.delete(this, uri) }
                     toast("Rekaman kosong, tidak disimpan")

@@ -16,8 +16,8 @@ import java.nio.ByteBuffer
  * diubah dulu ke AAC. Audio dipotong sesuai panjang video.
  */
 object AudioTools {
-    fun addAudio(ctx: Context, video: Uri, audio: Uri): Uri =
-        VideoTools.make(ctx, Kind.VIDEO) { out ->
+    fun addAudio(ctx: Context, video: Uri, audio: Uri, temp: Boolean = false): Uri =
+        VideoTools.make(ctx, Kind.VIDEO, temp) { out ->
             val tmp = File(ctx.cacheDir, "audio_" + System.nanoTime() + ".m4a")
             try {
                 val dur = VideoTools.durationUs(ctx, video).let { if (it <= 0L) Long.MAX_VALUE else it }

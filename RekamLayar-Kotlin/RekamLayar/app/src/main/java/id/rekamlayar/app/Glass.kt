@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -104,6 +105,74 @@ fun Modifier.pressScale(src: MutableInteractionSource, to: Float = 0.9f): Modifi
 private val blurSupported: Boolean get() = Build.VERSION.SDK_INT >= 31
 
 /**
+ * Efek "liquid glass": isi di dekat tepi kaca dibengkokkan seperti lensa (refraksi) dengan sedikit
+ * pemisahan warna, lalu diburamkan ringan dan dibuat lebih hidup warnanya.
+ * Refraksi (AGSL) butuh Android 13+; Android 12 hanya blur + warna; di bawahnya blur biasa / warna pekat.
+ */
+private object LiquidFx {
+    private const val AGSL = """
+uniform shader content;
+uniform float2 uSize;
+uniform float uRadius;
+uniform float uBand;
+uniform float uStrength;
+
+float sdRoundRect(float2 p, float2 b, float r) {
+    float2 q = abs(p) - b + float2(r);
+    return min(max(q.x, q.y), 0.0) + length(max(q, float2(0.0))) - r;
+}
+
+half4 main(float2 coord) {
+    float2 b = uSize * 0.5;
+    float2 p = coord - b;
+    float d = sdRoundRect(p, b, uRadius);
+    float t = clamp(-d / uBand, 0.0, 1.0);
+    float k = uStrength * pow(1.0 - t, 2.0);
+    float2 g = float2(
+        sdRoundRect(p + float2(1.0, 0.0), b, uRadius) - sdRoundRect(p - float2(1.0, 0.0), b, uRadius),
+        sdRoundRect(p + float2(0.0, 1.0), b, uRadius) - sdRoundRect(p - float2(0.0, 1.0), b, uRadius)
+    );
+    float l = length(g);
+    float2 n = l > 0.0001 ? g / l : float2(0.0);
+    float2 lo = float2(0.5);
+    float2 hi = uSize - float2(0.5);
+    half4 cr = content.eval(clamp(coord - n * k, lo, hi));
+    half4 cg = content.eval(clamp(coord - n * k * 0.92, lo, hi));
+    half4 cb = content.eval(clamp(coord - n * k * 0.84, lo, hi));
+    return half4(cr.r, cg.g, cb.b, 1.0);
+}
+"""
+
+    fun newShader(): Any? = runCatching { android.graphics.RuntimeShader(AGSL) }.getOrNull()
+
+    fun effect(
+        shader: Any, w: Float, h: Float, corner: Float, band: Float, strength: Float, blurPx: Float,
+    ): androidx.compose.ui.graphics.RenderEffect {
+        val s = shader as android.graphics.RuntimeShader
+        s.setFloatUniform("uSize", w, h)
+        s.setFloatUniform("uRadius", corner)
+        s.setFloatUniform("uBand", band)
+        s.setFloatUniform("uStrength", strength)
+        val refr = android.graphics.RenderEffect.createRuntimeShaderEffect(s, "content")
+        return vivid(android.graphics.RenderEffect.createChainEffect(blurFx(blurPx), refr)).asComposeRenderEffect()
+    }
+
+    fun soft(blurPx: Float): androidx.compose.ui.graphics.RenderEffect =
+        vivid(blurFx(blurPx)).asComposeRenderEffect()
+
+    private fun blurFx(r: Float) =
+        android.graphics.RenderEffect.createBlurEffect(r, r, android.graphics.Shader.TileMode.CLAMP)
+
+    private fun vivid(inner: android.graphics.RenderEffect): android.graphics.RenderEffect {
+        val cm = android.graphics.ColorMatrix().apply { setSaturation(1.5f) }
+        return android.graphics.RenderEffect.createChainEffect(
+            android.graphics.RenderEffect.createColorFilterEffect(android.graphics.ColorMatrixColorFilter(cm)),
+            inner,
+        )
+    }
+}
+
+/**
  * Permukaan "liquid glass": latar belakang diburamkan (Android 12+), diberi warna tipis,
  * kilau di sisi atas, dan tepi bergradasi terang. Di Android 10-11 (tanpa blur) memakai warna lebih pekat.
  */
@@ -112,15 +181,19 @@ fun GlassSurface(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(32.dp),
     blur: Dp = 14.dp, // lebih ringan di GPU = gulir lebih mulus
+    liquid: Boolean = false, // refraksi tepi ala liquid glass (navbar)
+    corner: Dp = 32.dp, // radius sudut, dipakai efek refraksi
     content: @Composable BoxScope.() -> Unit,
 ) {
     val layer = LocalBackdrop.current
     val dark = pal.bg.luminance() < 0.5f
     val blurred = layer != null && blurSupported
     var origin by remember { mutableStateOf(Offset.Zero) }
+    val agsl = remember(liquid) { if (liquid && Build.VERSION.SDK_INT >= 33) LiquidFx.newShader() else null }
+    val ta = if (liquid) 0.40f else 0.52f // kaca cair lebih bening supaya bengkokan isi terlihat
     val tint = when {
-        blurred && dark -> Color(0xFF2B2726).copy(alpha = 0.52f)
-        blurred -> Color.White.copy(alpha = 0.52f)
+        blurred && dark -> Color(0xFF2B2726).copy(alpha = ta)
+        blurred -> Color.White.copy(alpha = ta)
         dark -> Color(0xFF2B2726).copy(alpha = 0.95f)
         else -> Color.White.copy(alpha = 0.94f)
     }
@@ -139,7 +212,14 @@ fun GlassSurface(
                     .matchParentSize()
                     .graphicsLayer {
                         val r = blur.toPx()
-                        renderEffect = BlurEffect(r, r, TileMode.Clamp)
+                        val fx: androidx.compose.ui.graphics.RenderEffect? = when {
+                            liquid && Build.VERSION.SDK_INT >= 33 && agsl != null -> runCatching {
+                                LiquidFx.effect(agsl, size.width, size.height, corner.toPx(), 24.dp.toPx(), 16.dp.toPx(), r)
+                            }.getOrNull()
+                            liquid && Build.VERSION.SDK_INT >= 31 -> runCatching { LiquidFx.soft(r) }.getOrNull()
+                            else -> null
+                        }
+                        renderEffect = fx ?: BlurEffect(r, r, TileMode.Clamp)
                         clip = true
                     }
                     .drawBehind {
@@ -200,7 +280,7 @@ fun GlassNavBar(
     )
     val dark = pal.bg.luminance() < 0.5f
     Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 18.dp, end = 18.dp, bottom = 10.dp)) {
-        GlassSurface(Modifier.fillMaxWidth().height(70.dp), RoundedCornerShape(35.dp)) {
+        GlassSurface(Modifier.fillMaxWidth().height(70.dp), RoundedCornerShape(35.dp), blur = 9.dp, liquid = true, corner = 35.dp) {
             BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
                 val slotW = maxWidth / 5
                 val lensX by animateDpAsState(
@@ -278,14 +358,8 @@ fun GlassNavBar(
                                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
                             ) {
                                 Icon(
-                                    if (sel) s.on else s.off, s.label, Modifier.size(25.dp),
+                                    if (sel) s.on else s.off, s.label, Modifier.size(28.dp),
                                     tint = if (sel) Accent else pal.mut,
-                                )
-                                Spacer(Modifier.height(3.dp))
-                                Text(
-                                    s.label, fontSize = 11.sp,
-                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (sel) Accent else pal.mut,
                                 )
                             }
                         }
