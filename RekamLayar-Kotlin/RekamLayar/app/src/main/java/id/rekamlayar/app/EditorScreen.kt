@@ -12,10 +12,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -32,6 +34,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,6 +44,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private val EdBg = Color(0xFF0F0F12)
 private val EdPanel = Color(0xFF1C1C22)
@@ -49,11 +54,16 @@ private val EdMut = Color(0xFF9A9AA5)
 /** Alat di dalam editor (hanya ikon, seperti editor video pada umumnya). */
 private enum class EdTool(val icon: ImageVector, val desc: String) {
     TRIM(Icons.Outlined.ContentCut, "Pangkas"),
+    FILTER(Icons.Outlined.Palette, "Filter warna"),
     ENHANCE(Icons.Outlined.AutoAwesome, "Jernihkan"),
-    ADD_AUDIO(Icons.Outlined.LibraryMusic, "Tambah audio"),
+    TEXT(Icons.Outlined.TextFields, "Teks"),
+    RATIO(Icons.Outlined.AspectRatio, "Rasio"),
+    JOIN(Icons.Outlined.VideoLibrary, "Gabung video"),
+    MUSIC(Icons.Outlined.MusicNote, "Musik latar"),
+    ADD_AUDIO(Icons.Outlined.LibraryMusic, "Ganti suara"),
     MUTE(Icons.Outlined.VolumeOff, "Hapus suara"),
-    ROTATE(Icons.Outlined.RotateRight, "Putar 90°"),
     SPEED(Icons.Outlined.Speed, "Kecepatan"),
+    ROTATE(Icons.Outlined.RotateRight, "Putar 90°"),
     FRAME(Icons.Outlined.PhotoCamera, "Ambil gambar"),
     AUDIO(Icons.Outlined.Audiotrack, "Ambil audio"),
 }
@@ -76,19 +86,76 @@ private fun ChoiceDialog(
         containerColor = EdPanel,
         text = {
             Column {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items.forEach { (label, value) ->
-                        Box(
-                            Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(16.dp))
-                                .background(Accent.copy(alpha = 0.18f)).clickable { onPick(value) },
-                            contentAlignment = Alignment.Center,
-                        ) { Text(label, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Accent) }
+                // baris-baris berisi maksimal 3 pilihan
+                items.chunked(3).forEach { row ->
+                    Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { (label, value) ->
+                            Box(
+                                Modifier.weight(1f).height(52.dp).clip(RoundedCornerShape(16.dp))
+                                    .background(Accent.copy(alpha = 0.18f)).clickable { onPick(value) },
+                                contentAlignment = Alignment.Center,
+                            ) { Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Accent) }
+                        }
+                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
-                Text(note, Modifier.padding(top = 12.dp), fontSize = 12.sp, color = EdMut)
+                if (note.isNotEmpty()) Text(note, Modifier.padding(top = 2.dp), fontSize = 12.sp, color = EdMut)
             }
         },
         confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal", color = EdMut) } },
+    )
+}
+
+/** Dialog teks: isi teks, posisi (atas/tengah/bawah), warna. */
+@Composable
+private fun TextDialog(onDismiss: () -> Unit, onApply: (String, Int, Int) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    var pos by remember { mutableStateOf(2) }
+    var col by remember { mutableStateOf(0) }
+    val colors = listOf(0xFFFFFFFF.toInt(), 0xFFFFD60A.toInt(), 0xFFFF453A.toInt(), 0xFF64D2FF.toInt())
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = EdPanel,
+        title = { Icon(Icons.Outlined.TextFields, "Teks", tint = Accent) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = text, onValueChange = { text = it }, singleLine = false, maxLines = 3,
+                    placeholder = { Text("Tulis teks…", color = EdMut) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                        focusedBorderColor = Accent, unfocusedBorderColor = EdMut, cursorColor = Accent,
+                    ),
+                )
+                Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Atas", "Tengah", "Bawah").forEachIndexed { i, label ->
+                        Box(
+                            Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(12.dp))
+                                .background(if (pos == i) Accent else Accent.copy(alpha = 0.16f)).clickable { pos = i },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (pos == i) Color.White else Accent)
+                        }
+                    }
+                }
+                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    colors.forEachIndexed { i, c ->
+                        Box(
+                            Modifier.size(34.dp).clip(CircleShape).background(Color(c)).clickable { col = i },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (col == i) Icon(Icons.Outlined.Check, null, Modifier.size(18.dp), tint = Color.Black)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { if (text.isNotBlank()) onApply(text.trim(), pos, colors[col]) }) {
+                Text("Terapkan", color = Accent)
+            }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Batal", color = EdMut) } },
     )
 }
@@ -114,47 +181,31 @@ private fun filmstrip(ctx: Context, uri: Uri, n: Int): List<Bitmap> {
     return out
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Garis waktu geser ala CapCut: gambar bergeser, penanda putih tetap di tengah. */
 @Composable
-private fun Timeline(
-    frames: List<Bitmap>, dur: Float, pos: Float,
-    onSeek: (Float) -> Unit, onSeekDone: () -> Unit,
-    trim: Boolean, range: ClosedFloatingPointRange<Float>, onRange: (ClosedFloatingPointRange<Float>) -> Unit,
-) {
-    val sl = SliderDefaults.colors(
-        thumbColor = Accent, activeTrackColor = Accent, inactiveTrackColor = Color(0xFF3A3A44),
-    )
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        BoxWithConstraints(Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(10.dp)).background(EdPanel)) {
-            Row(Modifier.fillMaxSize()) {
+private fun ScrollTimeline(scroll: ScrollState, frames: List<Bitmap>, durMs: Long, pxPerMs: Float) {
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxWidth().height(64.dp)) {
+        val half = maxWidth / 2
+        val contentW = with(density) { (durMs * pxPerMs).toDp() }
+        Row(Modifier.fillMaxSize().horizontalScroll(scroll)) {
+            Spacer(Modifier.width(half))
+            Row(Modifier.width(contentW).fillMaxHeight().clip(RoundedCornerShape(8.dp)).background(EdPanel)) {
                 frames.forEach { b ->
                     Image(b.asImageBitmap(), null, Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Crop)
                 }
             }
-            if (trim) {
-                Box(Modifier.fillMaxHeight().width(maxWidth * (range.start / dur)).background(Color(0xB3000000)))
-                Box(
-                    Modifier.align(Alignment.CenterEnd).fillMaxHeight()
-                        .width(maxWidth * (1f - range.endInclusive / dur)).background(Color(0xB3000000)),
-                )
-            }
-            Box(
-                Modifier.offset(x = maxWidth * (pos / dur).coerceIn(0f, 1f)).fillMaxHeight()
-                    .width(2.dp).background(Color.White),
-            )
+            Spacer(Modifier.width(half))
         }
-        if (trim) {
-            RangeSlider(value = range, onValueChange = onRange, valueRange = 0f..dur, colors = sl)
-        }
-        Slider(
-            value = pos.coerceIn(0f, dur), onValueChange = onSeek, onValueChangeFinished = onSeekDone,
-            valueRange = 0f..dur, colors = sl,
+        Box(
+            Modifier.align(Alignment.Center).fillMaxHeight().width(3.dp)
+                .clip(RoundedCornerShape(2.dp)).background(Color.White),
         )
     }
 }
 
 /**
- * Editor video layar penuh: pratinjau, garis waktu, dan alat berupa ikon di bawah.
+ * Editor video layar penuh: pratinjau, garis waktu geser, dan alat berupa ikon di bawah.
  * Setiap alat menghasilkan versi baru di file sementara (bisa diurungkan); baru masuk Koleksi saat Simpan.
  */
 @Composable
@@ -166,12 +217,15 @@ fun EditorScreen(m: Item, toast: (String) -> Unit, onClose: () -> Unit) {
     var durMs by remember { mutableStateOf(m.durMs.coerceAtLeast(1L)) }
     var pos by remember { mutableStateOf(0f) }
     var playing by remember { mutableStateOf(false) }
-    var dragging by remember { mutableStateOf(false) }
     var trimOn by remember { mutableStateOf(false) }
-    var range by remember { mutableStateOf(0f..1f) }
     var busy by remember { mutableStateOf(false) }
     var pct by remember { mutableStateOf(-1) }
-    var dialog by remember { mutableStateOf(0) } // 1 jernihkan, 2 kecepatan, 3 buang hasil edit
+    // 1 jernihkan, 2 kecepatan, 3 buang hasil edit, 4 filter, 5 rasio, 6 teks
+    var dialog by remember { mutableStateOf(0) }
+
+    val scroll = rememberScrollState()
+    val dragged by scroll.interactionSource.collectIsDraggedAsState()
+    val pxPerMs = with(LocalDensity.current) { 56.dp.toPx() } / 1000f
 
     val v = remember(cur) {
         VideoView(ctx).apply {
@@ -196,19 +250,37 @@ fun EditorScreen(m: Item, toast: (String) -> Unit, onClose: () -> Unit) {
         pos = 0f
         playing = false
         trimOn = false
-        range = 0f..durMs.toFloat()
+        scroll.scrollTo(0)
     }
+    // posisi saat memutar mengikuti pemutar
     LaunchedEffect(v) {
         while (true) {
-            val p = v.currentPosition
-            if (!dragging) pos = p.toFloat()
-            if (trimOn && v.isPlaying && p >= range.endInclusive) v.pause()
+            if (v.isPlaying) pos = v.currentPosition.toFloat()
             playing = v.isPlaying
             delay(100)
         }
     }
-    val frames by produceState<List<Bitmap>>(emptyList(), cur) {
-        value = withContext(Dispatchers.IO) { filmstrip(ctx, cur, 8) }
+    // garis waktu ikut bergeser saat memutar
+    LaunchedEffect(playing, v) {
+        while (playing) {
+            scroll.scrollTo((v.currentPosition * pxPerMs).roundToInt())
+            delay(16)
+        }
+    }
+    // menyentuh garis waktu = jeda lalu geser untuk mencari posisi
+    LaunchedEffect(dragged) { if (dragged && v.isPlaying) v.pause() }
+    LaunchedEffect(v) {
+        snapshotFlow { scroll.value }.collect { sv ->
+            val t = sv / pxPerMs
+            if (!v.isPlaying && abs(t - pos) > 40f) {
+                pos = t.coerceIn(0f, durMs.toFloat())
+                v.seekTo(pos.toInt())
+            }
+        }
+    }
+    val nFrames = ((durMs / 1000.0 * 56.0 / 48.0).toInt() + 1).coerceIn(4, 120)
+    val frames by produceState<List<Bitmap>>(emptyList(), cur, nFrames) {
+        value = withContext(Dispatchers.IO) { filmstrip(ctx, cur, nFrames) }
     }
 
     fun runOp(ok: String?, body: () -> Uri) {
@@ -216,6 +288,21 @@ fun EditorScreen(m: Item, toast: (String) -> Unit, onClose: () -> Unit) {
             pct = -1
             busy = true
             val r = withContext(Dispatchers.IO) { runCatching { body() } }
+            busy = false
+            pct = -1
+            r.onSuccess { u ->
+                stack.add(u)
+                if (ok != null) toast(ok)
+            }.onFailure { toast(it.message ?: "Gagal") }
+        }
+    }
+
+    // untuk alat Media3 (fungsi suspend, bekerja sendiri di thread utama)
+    fun runOpS(ok: String?, body: suspend () -> Uri) {
+        scope.launch {
+            pct = -1
+            busy = true
+            val r = runCatching { body() }
             busy = false
             pct = -1
             r.onSuccess { u ->
@@ -243,7 +330,20 @@ fun EditorScreen(m: Item, toast: (String) -> Unit, onClose: () -> Unit) {
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             val c = stack.last()
-            runOp("Audio dipasang") { AudioTools.addAudio(ctx, c, uri, temp = true) }
+            runOp("Suara diganti") { AudioTools.addAudio(ctx, c, uri, temp = true) }
+        }
+    }
+    val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            val c = stack.last()
+            val d = durMs
+            runOpS("Musik latar dipasang") { MediaEngine.music(ctx, c, uri, d) { p -> pct = p } }
+        }
+    }
+    val joinPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            val c = stack.last()
+            runOpS("Video digabung") { MediaEngine.join(ctx, c, uri) { p -> pct = p } }
         }
     }
 
@@ -252,36 +352,42 @@ fun EditorScreen(m: Item, toast: (String) -> Unit, onClose: () -> Unit) {
             v.pause()
             return
         }
-        if (trimOn && (pos < range.start || pos >= range.endInclusive - 50f)) v.seekTo(range.start.toInt())
-        else if (pos >= durMs - 100) v.seekTo(0)
+        if (pos >= durMs - 100) {
+            v.seekTo(0)
+            pos = 0f
+        }
         v.start()
     }
 
-    fun applyTrim() {
-        val s = range.start.toLong()
-        val e = range.endInclusive.toLong()
-        if (e - s < 500L) {
-            toast("Pilih bagian minimal 0,5 detik")
+    // pangkas ala CapCut: hapus bagian sebelum / sesudah penanda putih
+    fun cut(before: Boolean) {
+        val p = pos.toLong()
+        if (p < 300L || durMs - p < 300L) {
+            toast("Geser penanda putih ke bagian tengah video dulu")
             return
         }
         v.pause()
         val c = cur
-        runOp("Video dipangkas") { VideoTools.trim(ctx, c, s, e, temp = true) }
+        if (before) runOp("Bagian awal dihapus") { VideoTools.trim(ctx, c, p, Long.MAX_VALUE, temp = true) }
+        else runOp("Bagian akhir dihapus") { VideoTools.trim(ctx, c, 0L, p, temp = true) }
     }
 
     fun onTool(t: EdTool) {
         v.pause()
         val c = cur
+        trimOn = t == EdTool.TRIM && !trimOn
         when (t) {
-            EdTool.TRIM -> {
-                trimOn = !trimOn
-                range = 0f..durMs.toFloat()
-            }
+            EdTool.TRIM -> Unit
+            EdTool.FILTER -> dialog = 4
             EdTool.ENHANCE -> dialog = 1
+            EdTool.TEXT -> dialog = 6
+            EdTool.RATIO -> dialog = 5
+            EdTool.JOIN -> joinPicker.launch(arrayOf("video/*"))
+            EdTool.MUSIC -> musicPicker.launch(arrayOf("audio/*"))
             EdTool.ADD_AUDIO -> audioPicker.launch(arrayOf("audio/*"))
             EdTool.MUTE -> runOp("Suara dihapus") { VideoTools.mute(ctx, c, temp = true) }
-            EdTool.ROTATE -> runOp(null) { VideoTools.rotate(ctx, c, 90, temp = true) }
             EdTool.SPEED -> dialog = 2
+            EdTool.ROTATE -> runOp(null) { VideoTools.rotate(ctx, c, 90, temp = true) }
             EdTool.FRAME -> {
                 val ms = pos.toLong()
                 runSave("Gambar tersimpan di Koleksi") { VideoTools.frame(ctx, c, ms) }
@@ -319,7 +425,6 @@ fun EditorScreen(m: Item, toast: (String) -> Unit, onClose: () -> Unit) {
     BackHandler(onBack = { close() })
 
     val edited = stack.size > 1
-    val dur = durMs.toFloat()
 
     Column(Modifier.fillMaxSize().background(EdBg).safeDrawingPadding()) {
         // bar atas: tutup | urungkan, simpan
@@ -339,7 +444,7 @@ fun EditorScreen(m: Item, toast: (String) -> Unit, onClose: () -> Unit) {
         }
 
         // pratinjau
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))) {
             key(v) {
                 AndroidView(
                     factory = { c ->
@@ -368,41 +473,49 @@ fun EditorScreen(m: Item, toast: (String) -> Unit, onClose: () -> Unit) {
             }
         }
 
-        // waktu + putar/jeda (+ terapkan pangkas)
+        // waktu + putar/jeda
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(mmss((pos / 1000f).toInt()), fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+            Text(" / " + mmss((durMs / 1000L).toInt()), fontSize = 13.sp, color = EdMut)
+            Spacer(Modifier.weight(1f))
             Box(
-                Modifier.size(40.dp).clip(CircleShape).background(EdPanel).clickable { toggle() },
+                Modifier.size(42.dp).clip(CircleShape).background(EdPanel).clickable { toggle() },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                    if (playing) "Jeda" else "Putar", Modifier.size(22.dp), tint = Color.White,
+                    if (playing) "Jeda" else "Putar", Modifier.size(24.dp), tint = Color.White,
                 )
             }
-            Spacer(Modifier.width(12.dp))
-            Text(
-                mmss((pos / 1000f).toInt()) + " / " + mmss((dur / 1000f).toInt()),
-                fontSize = 13.sp, color = EdMut,
-            )
             Spacer(Modifier.weight(1f))
-            if (trimOn) {
-                Text(
-                    mmss(((range.endInclusive - range.start) / 1000f).toInt()),
-                    Modifier.padding(end = 10.dp), fontSize = 13.sp, color = Accent, fontWeight = FontWeight.SemiBold,
-                )
-                Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(Accent).clickable { applyTrim() },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Outlined.ContentCut, "Terapkan pangkas", Modifier.size(20.dp), tint = Color.White) }
-            }
+            Spacer(Modifier.width(72.dp))
         }
 
-        Timeline(
-            frames = frames, dur = dur, pos = pos,
-            onSeek = { f -> dragging = true; pos = f; v.seekTo(f.toInt()) },
-            onSeekDone = { dragging = false },
-            trim = trimOn, range = range, onRange = { range = it },
-        )
+        ScrollTimeline(scroll, frames, durMs, pxPerMs)
+
+        // panel pangkas: hapus sebelum / sesudah penanda putih
+        if (trimOn) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                listOf("Hapus sebelum" to true, "Hapus sesudah" to false).forEach { (label, before) ->
+                    Row(
+                        Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(14.dp)).background(EdPanel)
+                            .clickable { cut(before) },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            if (before) Icons.Outlined.SkipPrevious else Icons.Outlined.SkipNext,
+                            null, Modifier.size(20.dp), tint = Accent,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(label, fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
 
         // alat (ikon saja, bisa digeser)
         Row(
@@ -439,6 +552,29 @@ fun EditorScreen(m: Item, toast: (String) -> Unit, onClose: () -> Unit) {
             confirmButton = { TextButton(onClick = { dialog = 0; onClose() }) { Text("Buang", color = Accent) } },
             dismissButton = { TextButton(onClick = { dialog = 0 }) { Text("Lanjut edit", color = EdMut) } },
         )
+        4 -> ChoiceDialog(
+            items = MediaEngine.lookLabels.mapIndexed { i, s -> s to i.toDouble() },
+            note = "Warna diterapkan ke seluruh video.",
+            onDismiss = { dialog = 0 },
+        ) { i ->
+            dialog = 0
+            val c = cur
+            runOpS("Filter diterapkan") { MediaEngine.filter(ctx, c, i.toInt()) { p -> pct = p } }
+        }
+        5 -> ChoiceDialog(
+            items = MediaEngine.ratioLabels.mapIndexed { i, s -> s to i.toDouble() },
+            note = "Gambar dipenuhkan ke rasio baru, bagian berlebih dipotong.",
+            onDismiss = { dialog = 0 },
+        ) { i ->
+            dialog = 0
+            val c = cur
+            runOpS("Rasio diubah") { MediaEngine.ratio(ctx, c, i.toInt()) { p -> pct = p } }
+        }
+        6 -> TextDialog(onDismiss = { dialog = 0 }) { text, posY, color ->
+            dialog = 0
+            val c = cur
+            runOpS("Teks ditambahkan") { MediaEngine.text(ctx, c, text, posY, color) { p -> pct = p } }
+        }
     }
 
     if (busy) {

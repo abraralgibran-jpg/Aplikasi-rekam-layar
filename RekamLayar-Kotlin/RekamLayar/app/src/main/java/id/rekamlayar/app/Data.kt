@@ -114,6 +114,7 @@ class Prefs(ctx: Context) {
     var islandIdle by mutableStateOf(sp.getBoolean("islandIdle", true)) // pil terlihat saat tidak merekam
         private set
     var islandAnim by mutableStateOf(sp.getBoolean("islandAnim", true))
+    var islandStyle by mutableIntStateOf(sp.getInt("islandStyle", 0)) // gaya pulau: 0 Simpel, 1 Lengkap
         private set
     var islandColorCustom by mutableIntStateOf(sp.getInt("islandColorCustom", 0xFF1E1E1E.toInt()))
         private set
@@ -182,6 +183,7 @@ class Prefs(ctx: Context) {
     fun saveIslandColor(v: String) { islandColor = v; sp.edit().putString("islandColor", v).apply(); RecorderBus.islandChanged.value += 1 }
     fun saveIslandShowRec(v: Boolean) { islandShowRec = v; sp.edit().putBoolean("islandShowRec", v).apply(); RecorderBus.islandChanged.value += 1 }
     fun saveIslandIdle(v: Boolean) { islandIdle = v; sp.edit().putBoolean("islandIdle", v).apply(); RecorderBus.islandChanged.value += 1 }
+    fun saveIslandStyle(v: Int) { islandStyle = v; sp.edit().putInt("islandStyle", v).apply(); RecorderBus.islandChanged.value += 1 }
     fun saveIslandAnim(v: Boolean) { islandAnim = v; sp.edit().putBoolean("islandAnim", v).apply(); RecorderBus.islandChanged.value += 1 }
 
     // kamera dan bola bisa diubah dari panel pulau (di servis): samakan tampilan aplikasi

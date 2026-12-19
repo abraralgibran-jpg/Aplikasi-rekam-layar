@@ -54,6 +54,7 @@ fun lumaOf(c: Int): Float = (0.299f * Color.red(c) + 0.587f * Color.green(c) + 0
 class IslandLook(
     val scale: Float, val pos: String, val topDp: Int, val alpha: Float,
     val color: Int = Color.BLACK, val showRec: Boolean = false, val anim: Boolean = true, val offsetDp: Int = 0,
+    val style: Int = 0, // 0 = Simpel, 1 = Lengkap
 ) {
     /** Warna isi (teks): hitam di atas warna terang, putih di atas warna gelap. */
     val fg: Int get() = if (lumaOf(color) > 0.6f) Color.BLACK else Color.WHITE
@@ -96,7 +97,7 @@ class IslandLook(
     companion object {
         fun of(p: Prefs) = IslandLook(
             p.islandScale, p.islandPos, p.islandTop, p.islandAlpha / 100f,
-            p.islandColorInt, p.islandShowRec, p.islandAnim, p.islandX,
+            p.islandColorInt, p.islandShowRec, p.islandAnim, p.islandX, p.islandStyle,
         )
     }
 }

@@ -1,9 +1,11 @@
 package id.rekamlayar.app
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -64,6 +66,18 @@ fun IslandSettingsScreen(p: Prefs, onBack: () -> Unit, onBall: (Boolean) -> Unit
             }
         }
 
+        Text("Gaya", Modifier.padding(start = 4.dp, top = 18.dp, bottom = 8.dp), fontSize = 15.sp, color = pal.mut)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            StyleCard(
+                title = "Simpel", sub = "Judul besar dan 4 tombol utama", selected = p.islandStyle == 0,
+                modifier = Modifier.weight(1f), onClick = { p.saveIslandStyle(0) },
+            ) { SimplePreview() }
+            StyleCard(
+                title = "Lengkap", sub = "Semua alat dan info", selected = p.islandStyle == 1,
+                modifier = Modifier.weight(1f), onClick = { p.saveIslandStyle(1) },
+            ) { FullPreview() }
+        }
+
         SwitchRow("Aktifkan Dynamic Island", "Pil di layar untuk mulai, jeda, dan simpan rekaman", p.ball) { onBall(it) }
 
         Text("Tampilan", Modifier.padding(start = 4.dp, top = 20.dp, bottom = 6.dp), fontSize = 15.sp, color = pal.mut)
@@ -81,7 +95,7 @@ fun IslandSettingsScreen(p: Prefs, onBack: () -> Unit, onBall: (Boolean) -> Unit
         SetRow(Icons.Outlined.RestartAlt, "Atur Ulang Tampilan", "") { p.resetIsland() }
 
         Text(
-            "Pil simpel: REC dengan titik kuning saat siap, REC dan detik saat merekam. Ketuk pil untuk membuka semua menu. Saat merekam, rekaman dijeda dulu supaya panel tidak ikut terekam.",
+            "Pil: REC dengan titik kuning saat siap; titik merah, waktu, ikon mic dan kamera saat merekam. Ketuk pil untuk membuka menu, ketuk baris atas menu untuk menutupnya. Saat merekam, rekaman dijeda dulu supaya menu tidak ikut terekam.",
             Modifier.padding(start = 4.dp, top = 16.dp, bottom = 120.dp), fontSize = 13.sp, color = pal.mut,
         )
     }
@@ -101,5 +115,53 @@ private fun SwitchRow(title: String, sub: String?, on: Boolean, onChange: (Boole
             checked = on, onCheckedChange = onChange,
             colors = SwitchDefaults.colors(checkedTrackColor = Accent, checkedThumbColor = Color.White),
         )
+    }
+}
+
+@Composable
+private fun StyleCard(
+    title: String, sub: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit,
+    preview: @Composable () -> Unit,
+) {
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier.clip(shape).background(pal.fg.copy(alpha = 0.06f))
+            .border(2.dp, if (selected) Accent else Color.Transparent, shape)
+            .clickable(onClick = onClick).padding(12.dp),
+    ) {
+        Box(Modifier.fillMaxWidth().height(86.dp).clip(RoundedCornerShape(14.dp)).background(Color.Black)) { preview() }
+        Text(title, Modifier.padding(top = 10.dp), fontSize = 16.sp, fontWeight = FontWeight.Bold, color = pal.fg)
+        Text(sub, fontSize = 12.sp, color = pal.mut)
+    }
+}
+
+@Composable
+private fun SimplePreview() {
+    Column(Modifier.padding(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFFFA000)))
+            Text("  00:03", fontSize = 9.sp, color = Color(0xFFB0B0B8))
+        }
+        Text("Rekam Layar", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            listOf(0xFF5A1D1A, 0xFF3A3A3A, 0xFF3A3A3A, 0xFF3A3A3A).forEach {
+                Box(Modifier.size(20.dp).clip(CircleShape).background(Color(it)))
+            }
+        }
+    }
+}
+
+@Composable
+private fun FullPreview() {
+    Column(Modifier.padding(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFFFA000)))
+            Text("  PAUSED   00:03", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFFA000))
+        }
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            repeat(6) { Box(Modifier.size(18.dp).clip(CircleShape).background(Color(0xFF3A3A3A))) }
+        }
+        Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(1.dp).background(Color(0x33FFFFFF)))
+        Text("12G  1080p  60 FPS", Modifier.padding(top = 4.dp), fontSize = 8.sp, color = Color(0xFF9A9AA5))
     }
 }
