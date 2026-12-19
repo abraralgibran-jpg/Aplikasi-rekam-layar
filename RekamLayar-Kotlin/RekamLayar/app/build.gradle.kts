@@ -67,6 +67,12 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // Media3 (pustaka resmi Google): dipakai alat edit Rasio, Filter, Teks, Gabung video, Musik latar
+    val m3 = "1.5.1"
+    implementation("androidx.media3:media3-transformer:$m3")
+    implementation("androidx.media3:media3-effect:$m3")
+    implementation("androidx.media3:media3-common:$m3")
+    implementation("androidx.media3:media3-exoplayer:$m3")
     // kamera depan (facecam)
     val camx = "1.4.0"
     implementation("androidx.camera:camera-core:$camx")
