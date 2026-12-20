@@ -1,3 +1,4 @@
+package id.rekamlayar.app
 import android.content.Context
 import android.content.SharedPreferences
 import android.hardware.display.DisplayManager
