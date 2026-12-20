@@ -20,6 +20,14 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import kotlin.math.abs
 
+/** Jembatan: gambar terbaru dari jendela kamera depan (dipakai kartu Dynamic Island untuk menampilkan wajah). */
+object CamBridge {
+    @Volatile var preview: PreviewView? = null
+
+    /** Cuplikan wajah sekarang (hanya dari thread utama), atau null kalau kamera tidak aktif. */
+    fun snapshot(): android.graphics.Bitmap? = runCatching { preview?.bitmap }.getOrNull()
+}
+
 /** Pemilik siklus hidup sederhana, karena CameraX dipakai dari Service (bukan Activity). */
 private class CamOwner : LifecycleOwner {
     private val reg = LifecycleRegistry(this)
@@ -63,12 +71,13 @@ class CamOverlay(private val ctx: Context, private val p: Prefs) {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
+        val pct = p.camRadiusPct
         val frame = FrameLayout(ctx).apply {
             setBackgroundColor(0xFF000000.toInt())
             clipToOutline = true
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(v: View, o: Outline) {
-                    o.setRoundRect(0, 0, v.width, v.height, v.width / 2f)
+                    o.setRoundRect(0, 0, v.width, v.height, v.width * pct / 100f)
                 }
             }
         }
@@ -127,6 +136,7 @@ class CamOverlay(private val ctx: Context, private val p: Prefs) {
 
         if (runCatching { wm.addView(frame, lp) }.isFailure) return
         box = frame
+        CamBridge.preview = preview
         owner.start()
 
         val future = ProcessCameraProvider.getInstance(ctx)
@@ -147,6 +157,7 @@ class CamOverlay(private val ctx: Context, private val p: Prefs) {
 
     fun hide() {
         closed = true
+        CamBridge.preview = null
         runCatching { provider?.unbindAll() }
         owner.end()
         box?.let { runCatching { wm.removeView(it) } }

@@ -55,6 +55,9 @@ class IslandLook(
     val scale: Float, val pos: String, val topDp: Int, val alpha: Float,
     val color: Int = Color.BLACK, val showRec: Boolean = false, val anim: Boolean = true, val offsetDp: Int = 0,
     val style: Int = 0, // 0 = Simpel, 1 = Lengkap
+    val pillW: Int = 172, val cardW: Int = 360, val face: Boolean = false, val tile: Boolean = true,
+    val pillTime: Boolean = true, val pillMic: Boolean = true, val pillCam: Boolean = true,
+    val recOpt: Set<String> = emptySet(), val idleOpt: Set<String> = emptySet(),
 ) {
     /** Warna isi (teks): hitam di atas warna terang, putih di atas warna gelap. */
     val fg: Int get() = if (lumaOf(color) > 0.6f) Color.BLACK else Color.WHITE
@@ -79,7 +82,7 @@ class IslandLook(
             "left" -> maxOf(0f, margin + off).toInt()
             "right" -> maxOf(0f, margin - off).toInt()
             else -> {
-                val lim = (screenW() - PILL_W * d) / 2f
+                val lim = maxOf(0f, (screenW() - pillW * d) / 2f)
                 off.coerceIn(-lim, lim).toInt()
             }
         }
@@ -98,6 +101,8 @@ class IslandLook(
         fun of(p: Prefs) = IslandLook(
             p.islandScale, p.islandPos, p.islandTop, p.islandAlpha / 100f,
             p.islandColorInt, p.islandShowRec, p.islandAnim, p.islandX, p.islandStyle,
+            p.islandPillW, p.islandCardW, p.islandFace, p.islandTile,
+            p.islandPillTime, p.islandPillMic, p.islandPillCam, p.recOpt(), p.idleOpt(),
         )
     }
 }

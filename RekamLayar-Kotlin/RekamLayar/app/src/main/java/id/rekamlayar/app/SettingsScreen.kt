@@ -80,6 +80,7 @@ fun SettingsScreen(
         Text("Video", Modifier.padding(start = 4.dp, top = 28.dp, bottom = 6.dp), fontSize = 15.sp, color = pal.mut)
         SetRow(Icons.Outlined.Mic, "Sumber Audio", p.audioLabel) { onOpen("a") }
         SetRow(Icons.Outlined.Tune, "Pilih Kualitas", p.qualityLabel) { onOpen("q") }
+        SetRow(Icons.Outlined.Videocam, "Overlay Kamera", if (p.cam) "Aktif" else "Mati") { onOpen("camera") }
         SetRow(Icons.Outlined.Videocam, "Format Video", p.codecLabel) { onOpen("c") }
         SetRow(Icons.Outlined.ScreenRotation, "Orientasi", p.orientLabel) { onOpen("o") }
         SetRow(Icons.Outlined.Folder, "Lokasi Penyimpanan")

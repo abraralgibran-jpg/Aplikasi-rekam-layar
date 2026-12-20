@@ -25,6 +25,8 @@ import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -119,6 +121,17 @@ fun RecordMenu(
                 Text("Rekam", Modifier.weight(1f), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = pal.fg)
                 StorageChip()
             }
+
+            OutlinedTextField(
+                value = p.nextName, onValueChange = { p.saveNextName(it) }, singleLine = true,
+                placeholder = { Text("Nama rekaman (opsional)", color = pal.mut) },
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = pal.fg, unfocusedTextColor = pal.fg, focusedBorderColor = Accent,
+                    unfocusedBorderColor = pal.mut.copy(alpha = 0.5f), cursorColor = Accent,
+                ),
+            )
 
             Seksi("Posisi layar", p.orientLabel) {
                 BarisPilihan { ORIENT_OPTS.forEach { o -> Pilihan(o.second, p.orient == o.first) { p.saveOrient(o.first) } } }

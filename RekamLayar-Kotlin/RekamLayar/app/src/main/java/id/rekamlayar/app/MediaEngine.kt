@@ -4,6 +4,7 @@ package id.rekamlayar.app
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Typeface
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -18,6 +19,7 @@ import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.Brightness
 import androidx.media3.effect.Contrast
 import androidx.media3.effect.HslAdjustment
@@ -177,6 +179,28 @@ object MediaEngine {
         return run(ctx, { single(item(src, listOf(fx))) }, onProgress)
     }
 
+    /**
+     * Terapkan lapisan (teks, stiker, gambar) ke video: posisi bebas, ukuran, dan waktu muncul
+     * mengikuti isi [layers]. Tiap lapisan digambar jadi bitmap seukuran di video akhir.
+     */
+    suspend fun overlays(ctx: Context, src: Uri, layers: List<Layer>, onProgress: (Int) -> Unit): Uri {
+        val (w, h) = videoSize(ctx, src)
+        val short = minOf(w, h)
+        val list = withContext(Dispatchers.Default) {
+            layers.mapNotNull { l ->
+                renderLayerBitmap(l, short)?.let { b ->
+                    TimedOverlay(
+                        b, l.startMs * 1000L, minOf(l.endMs, Long.MAX_VALUE / 2000L) * 1000L,
+                        l.cx * 2f - 1f, 1f - l.cy * 2f,
+                    )
+                }
+            }
+        }
+        if (list.isEmpty()) throw IllegalStateException("Belum ada lapisan yang bisa diterapkan")
+        val fx = OverlayEffect(ImmutableList.copyOf<TextureOverlay>(list))
+        return run(ctx, { single(item(src, listOf(fx))) }, onProgress)
+    }
+
     /** Sambung [second] di belakang [first]; ukuran mengikuti klip pertama. */
     suspend fun join(ctx: Context, first: Uri, second: Uri, onProgress: (Int) -> Unit): Uri {
         val (w, h) = videoSize(ctx, first)
@@ -207,4 +231,24 @@ object MediaEngine {
             },
             onProgress,
         )
+}
+
+/** Lapisan bitmap yang hanya terlihat antara [startUs] dan [endUs]; di luar itu dibuat transparan penuh. */
+private class TimedOverlay(
+    private val bmp: Bitmap, private val startUs: Long, private val endUs: Long, ax: Float, ay: Float,
+) : BitmapOverlay() {
+    private val on = OverlaySettings.Builder()
+        .setBackgroundFrameAnchor(ax, ay)
+        .setOverlayFrameAnchor(0f, 0f)
+        .build()
+    private val off = OverlaySettings.Builder()
+        .setBackgroundFrameAnchor(ax, ay)
+        .setOverlayFrameAnchor(0f, 0f)
+        .setAlphaScale(0f)
+        .build()
+
+    override fun getBitmap(presentationTimeUs: Long): Bitmap = bmp
+
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings =
+        if (presentationTimeUs in startUs..endUs) on else off
 }

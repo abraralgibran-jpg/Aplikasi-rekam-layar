@@ -60,6 +60,7 @@ fun CollectionScreen(refresh: Int, toast: (String) -> Unit, onPlay: (Item) -> Un
     var bump by remember { mutableIntStateOf(0) }
     var pick by remember { mutableStateOf<String?>(null) } // edit | trim | audio
     var trim by remember { mutableStateOf<Item?>(null) }
+    var renaming by remember { mutableStateOf<Item?>(null) }
     var ask by remember { mutableStateOf<Item?>(null) }
     val kinds = listOf(Kind.VIDEO, Kind.IMAGE, Kind.AUDIO)
     val names = listOf("video", "gambar", "audio")
@@ -130,9 +131,20 @@ fun CollectionScreen(refresh: Int, toast: (String) -> Unit, onPlay: (Item) -> Un
                         )
                     }
                     items(list, key = { it.uri.toString() }) { m ->
-                        ItemRow(m, onPlay = { play(m) }, onTrim = { trim = m }, onDelete = { ask = m })
+                        ItemRow(m, onPlay = { play(m) }, onTrim = { trim = m }, onRename = { renaming = m }, onDelete = { ask = m })
                     }
                 }
+            }
+        }
+    }
+
+    renaming?.let { m ->
+        RenameDialog(m.name.substringBeforeLast('.'), { renaming = null }) { nm ->
+            renaming = null
+            scope.launch {
+                val r = withContext(Dispatchers.IO) { MediaRepo.rename(ctx, m.kind, m.uri, nm) }
+                toast(if (r != null) "Nama diganti" else "Gagal mengganti nama")
+                bump++
             }
         }
     }
@@ -197,7 +209,7 @@ fun QuickCard(icon: ImageVector, label: String, onClick: () -> Unit) {
 }
 
 @Composable
-fun ItemRow(m: Item, onPlay: () -> Unit, onTrim: () -> Unit, onDelete: () -> Unit) {
+fun ItemRow(m: Item, onPlay: () -> Unit, onTrim: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().clickable(onClick = onPlay).padding(bottom = 14.dp)) {
@@ -228,6 +240,7 @@ fun ItemRow(m: Item, onPlay: () -> Unit, onTrim: () -> Unit, onDelete: () -> Uni
                     if (m.kind == Kind.VIDEO) {
                         DropdownMenuItem(text = { Text("Pangkas") }, onClick = { menu = false; onTrim() })
                     }
+                    DropdownMenuItem(text = { Text("Ganti nama") }, onClick = { menu = false; onRename() })
                     DropdownMenuItem(text = { Text("Bagikan") }, onClick = { menu = false; shareItem(ctx, m) })
                     DropdownMenuItem(text = { Text("Hapus") }, onClick = { menu = false; onDelete() })
                 }
@@ -427,4 +440,26 @@ fun shareItem(ctx: Context, m: Item) {
         .putExtra(Intent.EXTRA_STREAM, m.uri)
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     runCatching { ctx.startActivity(Intent.createChooser(i, "Bagikan").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+/** Dialog ganti nama (tanpa ekstensi). */
+@Composable
+fun RenameDialog(initial: String, onDismiss: () -> Unit, onOk: (String) -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = pal.card,
+        title = { Text("Ganti nama", color = pal.fg) },
+        text = {
+            OutlinedTextField(
+                value = text, onValueChange = { text = it }, singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = pal.fg, unfocusedTextColor = pal.fg, focusedBorderColor = Accent,
+                    unfocusedBorderColor = pal.mut, cursorColor = Accent,
+                ),
+            )
+        },
+        confirmButton = { TextButton(onClick = { if (text.isNotBlank()) onOk(text) }) { Text("Simpan", color = Accent) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal", color = pal.mut) } },
+    )
 }

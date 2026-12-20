@@ -55,6 +55,8 @@ fun App(act: ComponentActivity) {
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<String?>(null) }
     var island by remember { mutableStateOf(false) } // halaman pengaturan Dynamic Island
+    var islandFeat by remember { mutableStateOf(false) } // halaman fitur Dynamic Island
+    var camPage by remember { mutableStateOf(false) } // halaman Overlay Kamera
     var custom by remember { mutableStateOf(false) }
     var help by remember { mutableStateOf(false) }
     var player by remember { mutableStateOf<Item?>(null) }
@@ -156,7 +158,9 @@ fun App(act: ComponentActivity) {
     val navInset = 96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val backdrop = rememberGraphicsLayer()
     BackHandler(enabled = menuOpen) { menuOpen = false }
-    BackHandler(enabled = island && !menuOpen) { island = false }
+    BackHandler(enabled = camPage && !menuOpen) { camPage = false }
+    BackHandler(enabled = islandFeat && !camPage && !menuOpen) { islandFeat = false }
+    BackHandler(enabled = island && !islandFeat && !camPage && !menuOpen) { island = false }
 
     Box(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalBackdrop provides backdrop, LocalNavInset provides navInset) {
@@ -166,13 +170,26 @@ fun App(act: ComponentActivity) {
                     0 -> CollectionScreen(changes, { toast(it) }) { player = it }
                     1 -> EditScreen(changes, { toast(it) }) { editing = it }
                     3 -> ProfileScreen(p, changes)
-                    else -> if (island) {
-                        IslandSettingsScreen(p, onBack = { island = false }, onBall = { toggleBall(it) }, onOpen = { sheet = it })
+                    else -> if (camPage) {
+                        CameraOverlayScreen(p, onBack = { camPage = false }, onToggleCam = { toggleCam() })
+                    } else if (islandFeat) {
+                        IslandFeaturesScreen(p, onBack = { islandFeat = false })
+                    } else if (island) {
+                        IslandSettingsScreen(
+                            p, onBack = { island = false }, onBall = { toggleBall(it) },
+                            onOpen = { if (it == "ifeat") islandFeat = true else sheet = it },
+                        )
                     } else {
                         SettingsScreen(
                             p = p, notifOn = notifOn,
                             onNotif = { toggleNotif() },
-                            onOpen = { if (it == "island") island = true else sheet = it },
+                            onOpen = {
+                                when (it) {
+                                    "island" -> island = true
+                                    "camera" -> camPage = true
+                                    else -> sheet = it
+                                }
+                            },
                             onHelp = { help = true },
                         )
                     }

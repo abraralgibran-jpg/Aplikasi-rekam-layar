@@ -118,7 +118,8 @@ class RecorderService : Service() {
             proj = mp
 
             val c = p.cfg(this)
-            uri = MediaRepo.create(this, Kind.VIDEO) ?: throw IllegalStateException("Gagal membuat file")
+            uri = MediaRepo.create(this, Kind.VIDEO, p.nextName) ?: throw IllegalStateException("Gagal membuat file")
+            if (p.nextName.isNotEmpty()) p.saveNextName("") // nama khusus hanya untuk satu rekaman
             val pfd = contentResolver.openFileDescriptor(uri, "rw") ?: throw IllegalStateException("Gagal membuka file")
             e = ScreenEngine(this, mp, pfd, c.w, c.h, c.dpi, c.fps, c.bitrate, audio, p.hevc)
             e.start()

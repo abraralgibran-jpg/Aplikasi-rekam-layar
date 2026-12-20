@@ -57,6 +57,8 @@ private enum class EdTool(val icon: ImageVector, val desc: String) {
     FILTER(Icons.Outlined.Palette, "Filter warna"),
     ENHANCE(Icons.Outlined.AutoAwesome, "Jernihkan"),
     TEXT(Icons.Outlined.TextFields, "Teks"),
+    STICKER(Icons.Outlined.EmojiEmotions, "Stiker dan emoji"),
+    IMAGE(Icons.Outlined.Image, "Gambar atau logo"),
     RATIO(Icons.Outlined.AspectRatio, "Rasio"),
     JOIN(Icons.Outlined.VideoLibrary, "Gabung video"),
     MUSIC(Icons.Outlined.MusicNote, "Musik latar"),
@@ -107,7 +109,7 @@ private fun ChoiceDialog(
     )
 }
 
-/** Dialog teks: isi teks, posisi (atas/tengah/bawah), warna. */
+/** Dialog teks lama (tidak dipakai lagi; teks sekarang berupa lapisan bebas posisi). */
 @Composable
 private fun TextDialog(onDismiss: () -> Unit, onApply: (String, Int, Int) -> Unit) {
     var text by remember { mutableStateOf("") }
@@ -220,8 +222,12 @@ fun EditorScreen(m: Item, toast: (String) -> Unit, onClose: () -> Unit) {
     var trimOn by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var pct by remember { mutableStateOf(-1) }
-    // 1 jernihkan, 2 kecepatan, 3 buang hasil edit, 4 filter, 5 rasio, 6 teks
+    // 1 jernihkan, 2 kecepatan, 3 buang hasil edit, 4 filter, 5 rasio, 7 teks baru, 8 emoji, 9 ubah teks
     var dialog by remember { mutableStateOf(0) }
+    val layers = remember { mutableStateListOf<Layer>() }
+    var selId by remember { mutableStateOf<Int?>(null) }
+    var nextId by remember { mutableStateOf(1) }
+    var vidSize by remember { mutableStateOf(1080 to 1920) }
 
     val scroll = rememberScrollState()
     val dragged by scroll.interactionSource.collectIsDraggedAsState()
@@ -250,7 +256,10 @@ fun EditorScreen(m: Item, toast: (String) -> Unit, onClose: () -> Unit) {
         pos = 0f
         playing = false
         trimOn = false
+        layers.clear()
+        selId = null
         scroll.scrollTo(0)
+        vidSize = withContext(Dispatchers.IO) { MediaEngine.videoSize(ctx, cur) }
     }
     // posisi saat memutar mengikuti pemutar
     LaunchedEffect(v) {
@@ -347,6 +356,28 @@ fun EditorScreen(m: Item, toast: (String) -> Unit, onClose: () -> Unit) {
         }
     }
 
+    fun addLayer(kind: Int, text: String, bmp: Bitmap?) {
+        v.pause()
+        val id = nextId
+        nextId = id + 1
+        layers.add(Layer(id = id, kind = kind, text = text, bmp = bmp, startMs = 0L, endMs = durMs))
+        selId = id
+    }
+
+    fun changeLayer(l: Layer) {
+        val i = layers.indexOfFirst { it.id == l.id }
+        if (i >= 0) layers[i] = l
+    }
+
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val b = withContext(Dispatchers.IO) { loadBitmap(ctx, uri, 1024) }
+                if (b == null) toast("Gambar tidak bisa dibuka") else addLayer(L_IMAGE, "", b)
+            }
+        }
+    }
+
     fun toggle() {
         if (v.isPlaying) {
             v.pause()
@@ -380,7 +411,9 @@ fun EditorScreen(m: Item, toast: (String) -> Unit, onClose: () -> Unit) {
             EdTool.TRIM -> Unit
             EdTool.FILTER -> dialog = 4
             EdTool.ENHANCE -> dialog = 1
-            EdTool.TEXT -> dialog = 6
+            EdTool.TEXT -> dialog = 7
+            EdTool.STICKER -> dialog = 8
+            EdTool.IMAGE -> imagePicker.launch(arrayOf("image/*"))
             EdTool.RATIO -> dialog = 5
             EdTool.JOIN -> joinPicker.launch(arrayOf("video/*"))
             EdTool.MUSIC -> musicPicker.launch(arrayOf("audio/*"))
@@ -407,7 +440,7 @@ fun EditorScreen(m: Item, toast: (String) -> Unit, onClose: () -> Unit) {
         scope.launch {
             pct = -1
             busy = true
-            val r = withContext(Dispatchers.IO) { runCatching { VideoTools.saveCopy(ctx, c) } }
+            val r = withContext(Dispatchers.IO) { runCatching { VideoTools.saveCopy(ctx, c, m.name.substringBeforeLast('.') + " (edit)") } }
             busy = false
             if (r.isSuccess) {
                 RecorderBus.changes.value += 1
@@ -420,6 +453,11 @@ fun EditorScreen(m: Item, toast: (String) -> Unit, onClose: () -> Unit) {
     }
 
     fun close() {
+        if (layers.isNotEmpty()) {
+            layers.clear()
+            selId = null
+            return
+        }
         if (stack.size > 1) dialog = 3 else onClose()
     }
     BackHandler(onBack = { close() })
@@ -444,7 +482,7 @@ fun EditorScreen(m: Item, toast: (String) -> Unit, onClose: () -> Unit) {
         }
 
         // pratinjau
-        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))) {
             key(v) {
                 AndroidView(
                     factory = { c ->
@@ -465,7 +503,20 @@ fun EditorScreen(m: Item, toast: (String) -> Unit, onClose: () -> Unit) {
                     toggle()
                 },
             )
-            if (!playing) {
+            val bw = constraints.maxWidth.toFloat()
+            val bh = constraints.maxHeight.toFloat()
+            val ar = vidSize.first.toFloat() / vidSize.second
+            val rw = if (bw / bh > ar) bh * ar else bw
+            val rh = if (bw / bh > ar) bh else bw / ar
+            val dens = LocalDensity.current
+            if (layers.isNotEmpty()) {
+                LayerCanvas(
+                    layers = layers, selId = selId, posMs = pos, rectW = rw, rectH = rh,
+                    onSelect = { selId = it }, onChange = { changeLayer(it) },
+                    modifier = Modifier.align(Alignment.Center).size(with(dens) { rw.toDp() }, with(dens) { rh.toDp() }),
+                )
+            }
+            if (!playing && layers.isEmpty()) {
                 Box(
                     Modifier.align(Alignment.Center).size(64.dp).clip(CircleShape).background(Color(0x66000000)),
                     contentAlignment = Alignment.Center,
@@ -493,8 +544,32 @@ fun EditorScreen(m: Item, toast: (String) -> Unit, onClose: () -> Unit) {
 
         ScrollTimeline(scroll, frames, durMs, pxPerMs)
 
+        // panel lapisan (teks, stiker, gambar)
+        if (layers.isNotEmpty()) {
+            LayerPanel(
+                layers = layers, selId = selId, durMs = durMs, posMs = pos,
+                onSelect = { selId = it }, onChange = { changeLayer(it) },
+                onDelete = { id ->
+                    layers.removeAll { it.id == id }
+                    selId = layers.lastOrNull()?.id
+                },
+                onAddText = { dialog = 7 }, onAddEmoji = { dialog = 8 },
+                onAddImage = { imagePicker.launch(arrayOf("image/*")) },
+                onEditText = { dialog = 9 },
+                onApply = {
+                    val c = cur
+                    val ls = layers.toList()
+                    runOpS("Lapisan diterapkan") { MediaEngine.overlays(ctx, c, ls) { p -> pct = p } }
+                },
+                onCancel = {
+                    layers.clear()
+                    selId = null
+                },
+            )
+        }
+
         // panel pangkas: hapus sebelum / sesudah penanda putih
-        if (trimOn) {
+        if (trimOn && layers.isEmpty()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -517,8 +592,8 @@ fun EditorScreen(m: Item, toast: (String) -> Unit, onClose: () -> Unit) {
             }
         }
 
-        // alat (ikon saja, bisa digeser)
-        Row(
+        // alat (ikon saja, bisa digeser); disembunyikan saat mengatur lapisan
+        if (layers.isEmpty()) Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -570,10 +645,19 @@ fun EditorScreen(m: Item, toast: (String) -> Unit, onClose: () -> Unit) {
             val c = cur
             runOpS("Rasio diubah") { MediaEngine.ratio(ctx, c, i.toInt()) { p -> pct = p } }
         }
-        6 -> TextDialog(onDismiss = { dialog = 0 }) { text, posY, color ->
+        7 -> TextInputDialog("Teks", "", { dialog = 0 }) { t ->
             dialog = 0
-            val c = cur
-            runOpS("Teks ditambahkan") { MediaEngine.text(ctx, c, text, posY, color) { p -> pct = p } }
+            addLayer(L_TEXT, t, null)
+        }
+        8 -> EmojiDialog({ dialog = 0 }) { e ->
+            dialog = 0
+            addLayer(L_EMOJI, e, null)
+        }
+        9 -> layers.firstOrNull { it.id == selId }?.let { sl ->
+            TextInputDialog("Ubah teks", sl.text, { dialog = 0 }) { t ->
+                dialog = 0
+                changeLayer(sl.copy(text = t))
+            }
         }
     }
 

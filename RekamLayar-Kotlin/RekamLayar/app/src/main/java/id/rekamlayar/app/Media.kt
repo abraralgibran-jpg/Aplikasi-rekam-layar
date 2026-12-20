@@ -63,16 +63,52 @@ object MediaRepo {
         return out
     }
 
-    /** Buat entri baru bernama 20261107_02 (tanggal + nomor urut), status pending sampai selesai. */
-    fun create(ctx: Context, k: Kind): Uri? {
+    /** Bersihkan nama dari karakter yang tidak boleh dipakai di nama file. */
+    fun cleanName(s: String?): String =
+        (s ?: "").replace(Regex("[\\\\/:*?\"<>|\\r\\n\\t]"), " ").replace(Regex(" +"), " ").trim().trim('.').take(60)
+
+    /** Nama file unik untuk [base] di folder aplikasi: "nama.mp4", lalu "nama (2).mp4", dst. */
+    private fun uniqueName(ctx: Context, k: Kind, base: String): String {
+        val taken = HashSet<String>()
+        ctx.contentResolver.query(
+            k.uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+            "$REL LIKE ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?",
+            arrayOf(k.dir + "%", "$base%"), null,
+        )?.use { c -> while (c.moveToNext()) taken += c.getString(0) ?: "" }
+        var n = 1
+        var cand = base + "." + k.ext
+        while (cand in taken) {
+            n++
+            cand = base + " (" + n + ")." + k.ext
+        }
+        return cand
+    }
+
+    /** Ganti nama file (tanpa ekstensi). Mengembalikan nama baru, atau null kalau gagal. */
+    fun rename(ctx: Context, k: Kind, uri: Uri, newBase: String): String? {
+        val base = cleanName(newBase)
+        if (base.isEmpty()) return null
+        val name = uniqueName(ctx, k, base)
+        val v = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, name) }
+        return runCatching { if (ctx.contentResolver.update(uri, v, null, null) > 0) name else null }.getOrNull()
+    }
+
+    /**
+     * Buat entri baru, status pending sampai selesai. Tanpa [custom]: 20261107_02 (tanggal + nomor urut).
+     * Dengan [custom]: memakai nama itu ("nama (2)" kalau sudah ada).
+     */
+    fun create(ctx: Context, k: Kind, custom: String? = null): Uri? {
         val day = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
         var n = 1
-        ctx.contentResolver.query(
-            k.uri, arrayOf(MediaStore.MediaColumns._ID),
-            "$REL LIKE ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?",
-            arrayOf(k.dir + "%", "$day%"), null,
-        )?.use { n = it.count + 1 }
-        val name = day + "_" + "%02d".format(n) + "." + k.ext
+        val base = cleanName(custom)
+        if (base.isEmpty()) {
+            ctx.contentResolver.query(
+                k.uri, arrayOf(MediaStore.MediaColumns._ID),
+                "$REL LIKE ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?",
+                arrayOf(k.dir + "%", "$day%"), null,
+            )?.use { n = it.count + 1 }
+        }
+        val name = if (base.isNotEmpty()) uniqueName(ctx, k, base) else day + "_" + "%02d".format(n) + "." + k.ext
         val v = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, k.mime)
@@ -151,7 +187,7 @@ object VideoTools {
     }
 
     /** Salin hasil edit sementara ([tmp]) ke Koleksi sebagai video baru. */
-    fun saveCopy(ctx: Context, tmp: Uri): Uri = make(ctx, Kind.VIDEO) { out ->
+    fun saveCopy(ctx: Context, tmp: Uri, name: String? = null): Uri = make(ctx, Kind.VIDEO, name = name) { out ->
         val input = ctx.contentResolver.openInputStream(tmp)
             ?: throw IllegalStateException("Gagal membaca hasil edit")
         input.use { i ->
@@ -164,7 +200,7 @@ object VideoTools {
      * Buat file keluaran baru lalu isi lewat [body]; kalau gagal file dibuang.
      * [temp] = true: file sementara di cache (untuk editor, baru masuk Koleksi saat Simpan).
      */
-    fun make(ctx: Context, k: Kind, temp: Boolean = false, body: (Uri) -> Unit): Uri {
+    fun make(ctx: Context, k: Kind, temp: Boolean = false, name: String? = null, body: (Uri) -> Unit): Uri {
         if (temp) {
             val dir = File(ctx.cacheDir, "edit").apply { mkdirs() }
             val f = File(dir, "e_" + System.nanoTime() + ".mp4")
@@ -178,7 +214,7 @@ object VideoTools {
             }
             return u
         }
-        val out = MediaRepo.create(ctx, k) ?: throw IllegalStateException("Gagal membuat file")
+        val out = MediaRepo.create(ctx, k, name) ?: throw IllegalStateException("Gagal membuat file")
         try {
             body(out)
         } catch (e: Exception) {

@@ -115,6 +115,32 @@ class Prefs(ctx: Context) {
         private set
     var islandAnim by mutableStateOf(sp.getBoolean("islandAnim", true))
     var islandStyle by mutableIntStateOf(sp.getInt("islandStyle", 0)) // gaya pulau: 0 Simpel, 1 Lengkap
+
+    /** Nama untuk rekaman berikutnya (kosong = nama otomatis tanggal + nomor). Dipakai sekali lalu dikosongkan. */
+    var nextName by mutableStateOf(sp.getString("nextName", "") ?: "")
+    fun saveNextName(v: String) { nextName = v; sp.edit().putString("nextName", v).apply() }
+
+    // ---- pengaturan lanjutan Dynamic Island
+    var islandPillW by mutableIntStateOf(sp.getInt("islandPillW", 172)) // panjang pil (dp)
+    var islandCardW by mutableIntStateOf(sp.getInt("islandCardW", 360)) // lebar kartu (dp)
+    var islandFace by mutableStateOf(sp.getBoolean("islandFace", false)) // wajah (kamera depan) di kartu
+    var islandTile by mutableStateOf(sp.getBoolean("islandTile", true)) // kotak info kualitas di kartu
+    var islandPillTime by mutableStateOf(sp.getBoolean("islandPillTime", true))
+    var islandPillMic by mutableStateOf(sp.getBoolean("islandPillMic", true))
+    var islandPillCam by mutableStateOf(sp.getBoolean("islandPillCam", true))
+    var islandRecBtns by mutableStateOf(sp.getString("islandRecBtns", "") ?: "") // tombol pilihan saat merekam
+    var islandIdleBtns by mutableStateOf(sp.getString("islandIdleBtns", "") ?: "") // tombol pilihan saat siap
+
+    // ---- Overlay Kamera (facecam)
+    var camShape by mutableStateOf(sp.getString("camShape", "circle") ?: "circle") // circle, square, custom
+    var camRadius by mutableIntStateOf(sp.getInt("camRadius", 50)) // sudut 0..50 persen (untuk "custom")
+
+    /** Kelengkungan sudut jendela kamera dalam persen sisi (50 = bulat penuh). */
+    val camRadiusPct: Int get() = when (camShape) {
+        "circle" -> 50
+        "square" -> 8
+        else -> camRadius.coerceIn(0, 50)
+    }
         private set
     var islandColorCustom by mutableIntStateOf(sp.getInt("islandColorCustom", 0xFF1E1E1E.toInt()))
         private set
@@ -183,6 +209,66 @@ class Prefs(ctx: Context) {
     fun saveIslandColor(v: String) { islandColor = v; sp.edit().putString("islandColor", v).apply(); RecorderBus.islandChanged.value += 1 }
     fun saveIslandShowRec(v: Boolean) { islandShowRec = v; sp.edit().putBoolean("islandShowRec", v).apply(); RecorderBus.islandChanged.value += 1 }
     fun saveIslandIdle(v: Boolean) { islandIdle = v; sp.edit().putBoolean("islandIdle", v).apply(); RecorderBus.islandChanged.value += 1 }
+    private fun islandBump() { RecorderBus.islandChanged.value += 1 }
+    fun saveIslandPillW(v: Int) { islandPillW = v; sp.edit().putInt("islandPillW", v).apply(); islandBump() }
+    fun saveIslandCardW(v: Int) { islandCardW = v; sp.edit().putInt("islandCardW", v).apply(); islandBump() }
+    fun saveIslandFace(v: Boolean) { islandFace = v; sp.edit().putBoolean("islandFace", v).apply(); islandBump() }
+    fun saveIslandTile(v: Boolean) { islandTile = v; sp.edit().putBoolean("islandTile", v).apply(); islandBump() }
+    fun saveIslandPillFlag(key: String, v: Boolean) {
+        when (key) {
+            "time" -> islandPillTime = v
+            "mic" -> islandPillMic = v
+            else -> islandPillCam = v
+        }
+        sp.edit().putBoolean("islandPill" + key.replaceFirstChar { it.uppercase() }, v).apply()
+        islandBump()
+    }
+
+    /** Tombol pilihan saat merekam (Stop dan Lanjut selalu ada): mic, dev, draw, move. */
+    fun recOpt(): Set<String> = when {
+        islandRecBtns.isBlank() -> if (islandStyle == 1) setOf("mic", "dev", "draw", "move") else setOf("mic", "draw")
+        else -> islandRecBtns.split(",").toSet()
+    }
+
+    /** Tombol pilihan saat siap merekam (Rekam selalu ada): shot, cam, move, open, off. */
+    fun idleOpt(): Set<String> = when {
+        islandIdleBtns.isBlank() -> if (islandStyle == 1) setOf("shot", "cam", "move", "open", "off") else setOf("shot", "cam", "off")
+        else -> islandIdleBtns.split(",").toSet()
+    }
+
+    fun saveRecOpt(key: String, on: Boolean) {
+        val s = recOpt().toMutableSet()
+        if (on) s.add(key) else s.remove(key)
+        islandRecBtns = listOf("mic", "dev", "draw", "move").filter { it in s }.joinToString(",").ifEmpty { "-" }
+        sp.edit().putString("islandRecBtns", islandRecBtns).apply()
+        islandBump()
+    }
+
+    fun saveIdleOpt(key: String, on: Boolean) {
+        val s = idleOpt().toMutableSet()
+        if (on) s.add(key) else s.remove(key)
+        islandIdleBtns = listOf("shot", "cam", "move", "open", "off").filter { it in s }.joinToString(",").ifEmpty { "-" }
+        sp.edit().putString("islandIdleBtns", islandIdleBtns).apply()
+        islandBump()
+    }
+
+    fun resetIslandFeatures() {
+        islandRecBtns = ""; islandIdleBtns = ""
+        islandPillTime = true; islandPillMic = true; islandPillCam = true
+        islandFace = false; islandTile = true
+        sp.edit().remove("islandRecBtns").remove("islandIdleBtns").putBoolean("islandPillTime", true)
+            .putBoolean("islandPillMic", true).putBoolean("islandPillCam", true)
+            .putBoolean("islandFace", false).putBoolean("islandTile", true).apply()
+        islandBump()
+    }
+
+    fun saveCamShape(v: String) { camShape = v; sp.edit().putString("camShape", v).apply() }
+    fun saveCamRadius(v: Int) {
+        camRadius = v
+        camShape = "custom"
+        sp.edit().putInt("camRadius", v).putString("camShape", "custom").apply()
+    }
+
     fun saveIslandStyle(v: Int) { islandStyle = v; sp.edit().putInt("islandStyle", v).apply(); RecorderBus.islandChanged.value += 1 }
     fun saveIslandAnim(v: Boolean) { islandAnim = v; sp.edit().putBoolean("islandAnim", v).apply(); RecorderBus.islandChanged.value += 1 }
 
