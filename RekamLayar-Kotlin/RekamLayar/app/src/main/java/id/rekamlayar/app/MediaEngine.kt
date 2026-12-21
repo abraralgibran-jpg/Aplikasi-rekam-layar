@@ -28,6 +28,7 @@ import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.RgbAdjustment
 import androidx.media3.effect.RgbFilter
+import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.effect.TextOverlay
 import androidx.media3.effect.TextureOverlay
 import androidx.media3.transformer.Composition
@@ -139,13 +140,155 @@ object MediaEngine {
         return run(ctx, { single(item(src, listOf(p))) }, onProgress)
     }
 
-    private fun look(i: Int): List<Effect> = when (i) {
+    fun look(i: Int): List<Effect> = when (i) {
         0 -> listOf(Brightness(0.08f), Contrast(0.15f))
         1 -> listOf(RgbAdjustment.Builder().setRedScale(1.10f).setBlueScale(0.88f).build())
         2 -> listOf(RgbAdjustment.Builder().setRedScale(0.90f).setBlueScale(1.12f).build())
         3 -> listOf(HslAdjustment.Builder().adjustSaturation(35f).build(), Contrast(0.10f))
         4 -> listOf(HslAdjustment.Builder().adjustSaturation(-40f).build(), Contrast(-0.10f))
         else -> listOf(RgbFilter.createGrayscaleFilter())
+    }
+
+    /** Daftar efek video (rotasi, rasio, warna) yang sama untuk pratinjau dan render akhir. */
+    fun previewEffects(rot: Int, ratio: Int, look: Int): List<Effect> {
+        val out = ArrayList<Effect>()
+        if (rot != 0) out.add(ScaleAndRotateTransformation.Builder().setRotationDegrees(-rot.toFloat()).build())
+        if (ratio >= 0) {
+            val (w, h) = ratioSizes[ratio.coerceIn(0, ratioSizes.lastIndex)]
+            out.add(Presentation.createForWidthAndHeight(w, h, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
+        }
+        if (look >= 0) out.addAll(look(look))
+        return out
+    }
+
+    /**
+     * Render akhir SEKALI dari semua pengaturan [st]. Langkah cepat tanpa render ulang dulu (pangkas, kecepatan,
+     * putar, hapus suara, ganti suara). Kalau ada rasio, filter, lapisan, gabung, atau musik latar, dipakai satu kali
+     * Transformer untuk semuanya. Jernihkan (kalau dipilih) berjalan paling akhir. Hasil: file sementara di cache.
+     */
+    suspend fun exportAll(ctx: Context, src: Uri, st: EditState, durMs: Long, onProgress: (Int) -> Unit): Uri {
+        val temps = ArrayList<Uri>()
+        var cur = src
+        var done = false
+        try {
+            var dur = durMs
+            val tStart = st.trimStart
+            val tEnd = st.endOr(durMs)
+            if (tStart > 0L || tEnd < durMs) {
+                val c = cur
+                cur = withContext(Dispatchers.IO) { VideoTools.trim(ctx, c, tStart, tEnd, temp = true) }
+                temps += cur
+                dur = tEnd - tStart
+            }
+            val sp = st.speed
+            if (sp != 1f) {
+                val c = cur
+                cur = withContext(Dispatchers.IO) { VideoTools.speed(ctx, c, sp.toDouble(), temp = true) }
+                temps += cur
+                dur = (dur / sp).toLong()
+            }
+            onProgress(8)
+            val heavy = st.ratio >= 0 || st.look >= 0 || st.layers.isNotEmpty() || st.join != null || st.audioMode == 1
+            if (heavy) {
+                val c = cur
+                val span = if (st.enhance > 0) 55 else 90
+                cur = transformAll(ctx, c, st, tStart, sp, dur) { p -> onProgress(8 + p * span / 100) }
+                temps += cur
+            } else {
+                if (st.rot != 0) {
+                    val c = cur
+                    cur = withContext(Dispatchers.IO) { VideoTools.rotate(ctx, c, st.rot, temp = true) }
+                    temps += cur
+                }
+                if (st.mute && sp == 1f && st.audioMode != 2) {
+                    val c = cur
+                    cur = withContext(Dispatchers.IO) { VideoTools.mute(ctx, c, temp = true) }
+                    temps += cur
+                }
+                val a = st.audio
+                if (st.audioMode == 2 && a != null) {
+                    val c = cur
+                    cur = withContext(Dispatchers.IO) { AudioTools.addAudio(ctx, c, a, temp = true) }
+                    temps += cur
+                }
+            }
+            if (st.enhance > 0) {
+                val c = cur
+                cur = withContext(Dispatchers.IO) {
+                    Enhancer.enhance(ctx, c, st.enhance, temp = true) { p -> onProgress(65 + p * 35 / 100) }
+                }
+                temps += cur
+            }
+            onProgress(100)
+            done = true
+            return cur
+        } finally {
+            val keep = if (done) cur else null
+            temps.forEach { u -> if (u != keep) u.path?.let { runCatching { File(it).delete() } } }
+        }
+    }
+
+    /** Satu kali Transformer: rotasi, rasio, filter, gabung klip, audio tambahan, dan semua lapisan. */
+    private suspend fun transformAll(
+        ctx: Context, src: Uri, st: EditState, tStart: Long, sp: Float, dur: Long, onProgress: (Int) -> Unit,
+    ): Uri {
+        val (sw, sh) = videoSize(ctx, src)
+        val odd = st.rot == 90 || st.rot == 270
+        val (fw, fh) = when {
+            st.ratio >= 0 -> ratioSizes[st.ratio.coerceIn(0, ratioSizes.lastIndex)]
+            odd -> sh to sw
+            else -> sw to sh
+        }
+        val short = minOf(fw, fh)
+        val fx1 = previewEffects(st.rot, st.ratio, st.look)
+        val fx2 = ArrayList<Effect>()
+        if (st.ratio >= 0) fx2.addAll(previewEffects(0, st.ratio, -1))
+        else fx2.add(Presentation.createForWidthAndHeight(fw, fh, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
+        if (st.look >= 0) fx2.addAll(look(st.look))
+
+        val overlays: List<TimedOverlay> = withContext(Dispatchers.Default) {
+            st.layers.mapNotNull { l ->
+                renderLayerBitmap(l, short)?.let { b ->
+                    val s = ((l.startMs - tStart).coerceAtLeast(0L) / sp).toLong()
+                    val e = (((l.endMs - tStart).coerceAtLeast(0L) / sp).toLong()).coerceAtMost(dur)
+                    TimedOverlay(b, s * 1000L, e * 1000L, l.cx * 2f - 1f, 1f - l.cy * 2f)
+                }
+            }
+        }
+
+        val removeAudio = st.mute || st.audioMode == 2
+        val items = ArrayList<EditedMediaItem>()
+        items += EditedMediaItem.Builder(MediaItem.fromUri(src))
+            .setRemoveAudio(removeAudio).setEffects(Effects(emptyList(), fx1)).build()
+        val j = st.join
+        if (j != null) {
+            items += EditedMediaItem.Builder(MediaItem.fromUri(j))
+                .setRemoveAudio(removeAudio).setEffects(Effects(emptyList(), fx2)).build()
+        }
+        val seqs = ArrayList<EditedMediaItemSequence>()
+        seqs += EditedMediaItemSequence.Builder().addItems(items).build()
+        val a = st.audio
+        if (a != null && st.audioMode != 0) {
+            val clip = MediaItem.Builder()
+                .setUri(a)
+                .setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(0)
+                        .setEndPositionMs(dur.coerceAtLeast(1000L))
+                        .build(),
+                )
+                .build()
+            seqs += EditedMediaItemSequence.Builder()
+                .addItem(EditedMediaItem.Builder(clip).setRemoveVideo(true).build())
+                .setIsLooping(true)
+                .build()
+        }
+        val cb = Composition.Builder(seqs)
+        if (overlays.isNotEmpty()) {
+            cb.setEffects(Effects(emptyList(), listOf(OverlayEffect(ImmutableList.copyOf<TextureOverlay>(overlays)))))
+        }
+        val comp = cb.build()
+        return run(ctx, { comp }, onProgress)
     }
 
     /** Filter warna. [index] sesuai [lookLabels]. */

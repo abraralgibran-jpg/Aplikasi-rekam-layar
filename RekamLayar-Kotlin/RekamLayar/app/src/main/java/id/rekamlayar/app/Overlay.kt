@@ -361,7 +361,7 @@ object QuickPanel {
         val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(ctx, CH)
             .setSmallIcon(R.drawable.ic_rec)
-            .setContentTitle("Rekam Layar")
+            .setContentTitle("Reko")
             .setContentText("Siap merekam")
             .setOngoing(true)
             .setSilent(true)

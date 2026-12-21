@@ -121,7 +121,7 @@ fun ProfileScreen(p: Prefs, refresh: Int) {
         }
 
         Text(
-            "Rekam Layar 1.1", Modifier.fillMaxWidth().padding(top = 22.dp), fontSize = 13.sp, color = pal.mut,
+            "Reko 1.3", Modifier.fillMaxWidth().padding(top = 22.dp), fontSize = 13.sp, color = pal.mut,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
         Spacer(Modifier.height(LocalNavInset.current))

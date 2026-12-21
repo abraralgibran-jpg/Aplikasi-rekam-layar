@@ -159,7 +159,7 @@ private fun SimplePreview() {
             Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFFFA000)))
             Text("  00:03", fontSize = 9.sp, color = Color(0xFFB0B0B8))
         }
-        Text("Rekam Layar", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Text("Reko", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
         Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             listOf(0xFF5A1D1A, 0xFF3A3A3A, 0xFF3A3A3A, 0xFF3A3A3A).forEach {
                 Box(Modifier.size(20.dp).clip(CircleShape).background(Color(it)))

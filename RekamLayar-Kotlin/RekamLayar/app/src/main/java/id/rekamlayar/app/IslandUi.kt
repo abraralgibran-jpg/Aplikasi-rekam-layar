@@ -844,7 +844,7 @@ class Island(
                 else -> null
             }
             return ui.simplePanel(
-                UI_ORANGE, ui.shortTime(hms(lastSecs)) + " \u2022 Dijeda", "Rekam Layar", tools, tile,
+                UI_ORANGE, ui.shortTime(hms(lastSecs)) + " \u2022 Dijeda", "Reko", tools, tile,
             ) { closePanel(1f) }
         }
         return ui.toolsPanel(GlyphView.PAUSE, UI_ORANGE, Color.BLACK, "PAUSED", UI_ORANGE, hms(lastSecs), tools) {
@@ -942,7 +942,7 @@ class IdleIsland(private val ctx: Context, private val onAction: (String) -> Uni
         if ("off" in opt) tools += IslandUi.Tool(GlyphView.CLOSE, "Tutup", soft, Color.WHITE, false, null, 0, act("off"))
         if (ui.look.style == 0) {
             val tile: View? = if (ui.look.tile) ui.infoTile() else null
-            return ui.simplePanel(UI_YELLOW, "00:00 \u2022 Siap", "Rekam Layar", tools, tile) { closePanel() }
+            return ui.simplePanel(UI_YELLOW, "00:00 \u2022 Siap", "Reko", tools, tile) { closePanel() }
         }
         return ui.toolsPanel(GlyphView.VIDEO, UI_RED, Color.WHITE, "Siap merekam", ui.fg, null, tools) { closePanel() }
     }
