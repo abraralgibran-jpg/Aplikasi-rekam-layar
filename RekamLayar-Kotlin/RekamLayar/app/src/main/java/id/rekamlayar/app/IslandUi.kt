@@ -22,7 +22,7 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.ViewTreeObserver
 import android.view.WindowManager
-import android.view.animation.PathInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -32,6 +32,8 @@ import java.util.Locale
 
 /** Ukuran pil (dp, sebelum skala ukuran pulau). */
 const val PILL_H = 38
+/** Ruang kosong di sekeliling pil (dp) untuk efek membesar. */
+const val PILL_BLEED = 8
 const val PILL_IDLE = 0
 const val PILL_REC = 1
 const val PILL_PAUSED = 2
@@ -47,15 +49,16 @@ fun hms(s: Int): String = "%02d:%02d:%02d".format(s / 3600, s % 3600 / 60, s % 6
 // sizeText ada di Data.kt
 
 fun pillParams(d: Float, look: IslandLook): WindowManager.LayoutParams = WindowManager.LayoutParams(
-    (look.pillW * d).toInt(), (PILL_H * d).toInt(),
+    ((look.pillW + 2 * PILL_BLEED) * d).toInt(), ((PILL_H + 2 * PILL_BLEED) * d).toInt(),
     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
         WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
     PixelFormat.TRANSLUCENT,
 ).apply {
     gravity = Gravity.TOP or look.side
-    x = look.x(d)
-    y = look.y(d)
+    val b = (PILL_BLEED * d).toInt()
+    x = look.x(d) - if (look.pos == "left" || look.pos == "right") b else 0
+    y = look.y(d) - b
     layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
 }
 
@@ -72,7 +75,7 @@ class IslandUi(val ctx: Context, val d: Float, var look: IslandLook) {
     val soft: Int get() = if (look.fg == Color.WHITE) 0x33FFFFFF else 0x1F000000
     val line: Int get() = (look.fg and 0x00FFFFFF) or 0x30000000
     val muted: Int get() = (look.fg and 0x00FFFFFF) or 0xB3000000.toInt()
-    val panelW: Int get() = minOf(ctx.resources.displayMetrics.widthPixels - dp(24), dp(look.cardW))
+    val panelW = minOf(ctx.resources.displayMetrics.widthPixels - dp(16), dp(if (look.recOpt.size > 2) maxOf(look.cardW, 400) else look.cardW))
 
     fun dp(x: Int) = (x * d).toInt()
 
@@ -101,7 +104,10 @@ class IslandUi(val ctx: Context, val d: Float, var look: IslandLook) {
             contentDescription = desc
             tooltipText = desc
         }
-        if (click != null) setOnClickListener { click() }
+        if (click != null) {
+            setOnClickListener { click() }
+            if (look.anim) pressBounce()
+        }
     }
 
     private fun dot(sizeDp: Int, c: Int): View = View(ctx).apply {
@@ -157,7 +163,9 @@ class IslandUi(val ctx: Context, val d: Float, var look: IslandLook) {
      * - dijeda        : titik oranye + waktu (oranye) ........ ikon mic + bulatan kamera
      */
     @Suppress("UNUSED_PARAMETER")
-    fun pillContent(mode: Int, time: String, onGear: (() -> Unit)?, micOn: Boolean = true, camOn: Boolean = false): View {
+    fun pillContent(mode: Int, time: String, onGear: (() -> Unit)?, micOn: Boolean = true, camOn: Boolean = false,
+        onToggle: (() -> Unit)? = null, onStop: (() -> Unit)? = null,
+    ): View {
         val r = row(intArrayOf(14, 0, 8, 0))
         r.layoutParams = FrameLayout.LayoutParams(dp(look.pillW), dp(PILL_H))
         if (mode == PILL_IDLE) {
@@ -167,6 +175,30 @@ class IslandUi(val ctx: Context, val d: Float, var look: IslandLook) {
             return r
         }
         val paused = mode == PILL_PAUSED
+        if (!camOn) {
+            // tanpa facecam: tombol di kedua ujung, tengah hanya waktu
+            val f = FrameLayout(ctx)
+            f.layoutParams = FrameLayout.LayoutParams(dp(look.pillW), dp(PILL_H))
+            fun end(b: View, side: Int) {
+                f.addView(b, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER_VERTICAL or side).apply {
+                    marginStart = dp(5)
+                    marginEnd = dp(5)
+                })
+            }
+            end(
+                glyph(28, if (paused) GlyphView.PLAY else GlyphView.PAUSE, soft, fg, desc = if (paused) "Lanjut" else "Jeda", click = onToggle),
+                Gravity.START,
+            )
+            if (look.pillTime) {
+                val t = text(shortTime(time), 15f, if (paused) UI_ORANGE else UI_RED).apply {
+                    tag = "time"
+                    fontFeatureSettings = "tnum"
+                }
+                f.addView(t, FrameLayout.LayoutParams(wrap, wrap, Gravity.CENTER))
+            }
+            end(glyph(28, GlyphView.STOP, 0x40FF3B30, UI_RED, desc = "Stop", click = onStop), Gravity.END)
+            return f
+        }
         r.addView(dotM(9, if (paused) UI_ORANGE else UI_RED, 0, 7))
         if (look.pillTime) r.addView(text(shortTime(time), 14f, if (paused) UI_ORANGE else fg).apply { tag = "time" })
         r.addView(View(ctx), lp(0, 1, 1f))
@@ -205,7 +237,7 @@ class IslandUi(val ctx: Context, val d: Float, var look: IslandLook) {
      * dan kotak kanan opsional ([tile]: wajah atau info). Ketuk baris atas untuk menutup.
      */
     fun simplePanel(
-        dotColor: Int, topText: String, title: String, tools: List<Tool>, tile: View?, onHead: () -> Unit,
+        dotColor: Int, topText: String, title: String, tools: List<Tool>, tile: View?, topColor: Int = muted, onHead: () -> Unit,
     ): View {
         val c = card()
         c.setPadding(dp(18), dp(14), dp(14), dp(16))
@@ -214,7 +246,7 @@ class IslandUi(val ctx: Context, val d: Float, var look: IslandLook) {
         val top = row()
         top.setOnClickListener { onHead() }
         top.addView(dotM(9, dotColor, 0, 7))
-        top.addView(text(topText, 13.5f, muted))
+        top.addView(text(topText, 13.5f, topColor).apply { tag = "time" })
         left.addView(top, lp(match, wrap))
         left.addView(text(title, 26f), lp(top = dp(2)))
         val gap = dp(10)
@@ -228,6 +260,39 @@ class IslandUi(val ctx: Context, val d: Float, var look: IslandLook) {
         left.addView(btns, lp(top = dp(12)))
         body.addView(left, lp(0, wrap, 1f))
         if (tile != null) body.addView(tile, lp(dp(84), dp(96), start = dp(8)))
+        c.addView(body, lp(match, wrap))
+        return c
+    }
+
+    /** Kartu tanpa facecam ala Timer iOS: semua tombol di kiri, waktu besar di kanan, sisanya kosong. */
+    fun sidePanel(time: String, tools: List<Tool>, color: Int, face: View?, onHead: () -> Unit): View {
+        val c = card()
+        c.setPadding(dp(16), dp(18), dp(20), dp(18))
+        val t = text(time, if (time.length > 5) 24f else 32f, color).apply {
+            tag = "time"
+            fontFeatureSettings = "tnum"
+            setOnClickListener { onHead() }
+        }
+        val gap = dp(8)
+        // 24dp = ruang kosong minimal antara tombol dan waktu
+        val avail = panelW - dp(36) - t.paint.measureText(time).toInt() - dp(24) - (if (face != null) dp(62) else 0)
+        fun size(k: Int) = minOf(dp(44), (avail - gap * (k - 1)) / k)
+        var perRow = tools.size
+        if (perRow > 4 || size(perRow) < dp(36)) perRow = (tools.size + 1) / 2 // tumpuk dua baris
+        val sz = size(perRow)
+        val grid = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        tools.chunked(perRow).forEachIndexed { j, list ->
+            val r = row()
+            list.forEachIndexed { i, b ->
+                r.addView(glyph(44, b.kind, b.bg, b.ic, b.slash, b.label) { b.action() }, lp(sz, sz, start = if (i > 0) gap else 0))
+            }
+            grid.addView(r, lp(top = if (j > 0) gap else 0))
+        }
+        val body = row()
+        body.addView(grid)
+        body.addView(View(ctx), lp(0, 1, 1f))
+        body.addView(t)
+        if (face != null) body.addView(face, lp(dp(52), dp(52), start = dp(10)))
         c.addView(body, lp(match, wrap))
         return c
     }
@@ -271,7 +336,7 @@ class IslandUi(val ctx: Context, val d: Float, var look: IslandLook) {
         head.addView(text(status, 15f, statusColor), lp(start = dp(12)))
         if (time != null) {
             head.addView(sep(26))
-            head.addView(text(time, 22f).apply { gravity = Gravity.CENTER }, lp(0, wrap, 1f))
+            head.addView(text(time, 22f, statusColor).apply { gravity = Gravity.CENTER; tag = "time" }, lp(0, wrap, 1f))
         } else {
             head.addView(View(ctx), lp(0, 1, 1f))
         }
@@ -377,20 +442,56 @@ class PillView(private val ui: IslandUi) : FrameLayout(ui.ctx) {
     var micOn = true
     var camOn = false
     var onGear: () -> Unit = {}
+    var onToggle: (() -> Unit)? = null
+    var onStop: (() -> Unit)? = null
+
+    /** true selama pil diseret: tombol di ujung tidak ikut menangkap sentuhan. */
+    var moving = false
+    private val body = FrameLayout(ui.ctx)
 
     init {
-        background = GradientDrawable().apply {
+        body.background = GradientDrawable().apply {
             cornerRadius = ui.dp(PILL_H) / 2f
             setColor(ui.look.panelColor)
+            setStroke(maxOf(1, ui.dp(1) / 2), ui.line)
         }
+        body.elevation = ui.dp(6).toFloat()
+        addView(body, LayoutParams(ui.dp(ui.look.pillW), ui.dp(PILL_H), Gravity.CENTER))
+    }
+
+    override fun onInterceptTouchEvent(e: MotionEvent) = moving
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (ui.look.anim) when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> body.springTo(1.06f, 260L, 0.8f)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> body.springTo(1f)
+        }
+        return super.dispatchTouchEvent(e)
+    }
+
+    /** Muncul dari titik kecil lalu melebar. */
+    fun appear() {
+        if (!ui.look.anim) return
+        body.scaleX = 0.25f
+        body.scaleY = 0.6f
+        body.alpha = 0f
+        body.animate().scaleX(1f).scaleY(1f).alpha(1f).setStartDelay(0L).setDuration(620L).setInterpolator(Spring(0.66f)).start()
+    }
+
+    /** Denyut singkat saat keadaan berubah. */
+    fun bump() {
+        if (!ui.look.anim) return
+        body.animate().scaleX(1.07f).scaleY(1.1f).setStartDelay(0L).setDuration(110L)
+            .setInterpolator(DecelerateInterpolator()).withEndAction { body.springTo(1f, 480L, 0.5f) }.start()
     }
 
     /** Salinan isi pil sesuai keadaan sekarang (dipakai panel sebagai pil palsu selama bentuknya kecil). */
     fun buildContent(): View = ui.pillContent(mode, time, null, micOn, camOn)
 
     fun render() {
-        removeAllViews()
-        addView(ui.pillContent(mode, time, { onGear() }, micOn, camOn))
+        body.removeAllViews()
+        body.addView(ui.pillContent(mode, time, { onGear() }, micOn, camOn, onToggle, onStop))
+        if (mode == PILL_PAUSED && ui.look.anim) findViewWithTag<View>("time")?.breathe()
     }
 
     /** Ganti hanya teks waktu, tanpa membangun ulang isi pil, supaya tidak berkedip tiap detik. */
@@ -421,7 +522,8 @@ class IslandPanel(private val ui: IslandUi, private var restAlpha: Float) {
         "right" -> pillLeftX + pillW - panelW
         else -> pillLeftX + pillW / 2 - panelW / 2
     }.coerceIn(0, maxOf(0, screenW - panelW))
-    private val pl = (pillLeftX - panelLeft).toFloat()
+    private val bleed = ui.dp(12)
+    private val pl = (pillLeftX - panelLeft + bleed).toFloat()
 
     // bentuk yang terlihat (px, koordinat panel); awalnya sebesar pil
     private var sl = pl
@@ -432,6 +534,10 @@ class IslandPanel(private val ui: IslandUi, private var restAlpha: Float) {
     private var anim: ValueAnimator? = null
     private var content: View? = null
     private var clone: View? = null
+
+    private fun place(v: View) {
+        v.layoutParams = FrameLayout.LayoutParams(panelW, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = bleed }
+    }
 
     var closing = false
         private set
@@ -484,16 +590,17 @@ class IslandPanel(private val ui: IslandUi, private var restAlpha: Float) {
         clone = c
         root.addView(c)
         content = first
+        place(first)
         root.addView(first)
         val lp = WindowManager.LayoutParams(
-            panelW, maxH,
+            panelW + 2 * bleed, maxH + bleed,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = panelLeft
+            x = panelLeft - bleed
             y = look.y(d)
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
@@ -509,16 +616,16 @@ class IslandPanel(private val ui: IslandUi, private var restAlpha: Float) {
                     override fun onPreDraw(): Boolean {
                         root.viewTreeObserver.removeOnPreDrawListener(this)
                         if (!released && !closing) {
-                            animRect(0f, panelW.toFloat(), h, radFor(h), 340L, 1f, null)
+                            animRect(bleed.toFloat(), (bleed + panelW).toFloat(), h, radFor(h), 520L, 1f, end = null)
                             c.animate().alpha(0f).setStartDelay(60L).setDuration(160L).start()
-                            first.animate().alpha(1f).setStartDelay(110L).setDuration(200L).start()
+                            first.blurIn(80L)
                         }
                         return true
                     }
                 },
             )
         } else {
-            sl = 0f; sr = panelW.toFloat(); sb = h; srad = radFor(h)
+            sl = bleed.toFloat(); sr = (bleed + panelW).toFloat(); sb = h; srad = radFor(h)
             root.alpha = 1f
             c.alpha = 0f
             root.invalidateOutline()
@@ -532,24 +639,30 @@ class IslandPanel(private val ui: IslandUi, private var restAlpha: Float) {
         val old = content
         content = next
         next.alpha = 0f
+        place(next)
         root.addView(next)
         val h = heightOf(next)
-        animRect(0f, panelW.toFloat(), h, radFor(h), 300L, null, null)
+        animRect(bleed.toFloat(), (bleed + panelW).toFloat(), h, radFor(h), 440L, null, end = null)
         if (old != null) {
             old.animate().cancel()
             old.animate().alpha(0f).setDuration(100L).withEndAction { root.removeView(old) }.start()
         }
-        next.animate().alpha(1f).setStartDelay(90L).setDuration(180L).start()
+        next.blurIn(70L)
     }
 
     /** Ganti isi dengan isi yang sama bentuknya (mis. saklar mic), tanpa pudar silang supaya tidak berkedip. */
+    fun setTimeText(value: String) {
+        (content?.findViewWithTag<View>("time") as? TextView)?.text = value
+    }
+
     fun swap(next: View) {
         if (closing || released) return
         content?.let { root.removeView(it) }
         content = next
+        place(next)
         root.addView(next)
         val h = heightOf(next)
-        animRect(0f, panelW.toFloat(), h, radFor(h), 220L, null, null)
+        animRect(bleed.toFloat(), (bleed + panelW).toFloat(), h, radFor(h), 360L, null, end = null)
     }
 
     /**
@@ -573,9 +686,9 @@ class IslandPanel(private val ui: IslandUi, private var restAlpha: Float) {
             return
         }
         content?.animate()?.cancel()
-        content?.animate()?.alpha(0f)?.setStartDelay(0L)?.setDuration(90L)?.start()
+        content?.animate()?.alpha(0f)?.scaleX(0.9f)?.scaleY(0.9f)?.setStartDelay(0L)?.setDuration(90L)?.start()
         clone?.animate()?.alpha(1f)?.setStartDelay(110L)?.setDuration(150L)?.start()
-        animRect(pl, pl + pillW, pillH.toFloat(), pillH / 2f, 260L, newRest) { finishCollapse() }
+        animRect(pl, pl + pillW, pillH.toFloat(), pillH / 2f, 320L, newRest, 0.86f) { finishCollapse() }
         root.postDelayed({ finishCollapse() }, 800L) // jaring pengaman bila animasi dibatalkan
     }
 
@@ -601,7 +714,7 @@ class IslandPanel(private val ui: IslandUi, private var restAlpha: Float) {
         runCatching { wm.removeView(root) }
     }
 
-    private fun animRect(tl: Float, tr: Float, tb: Float, trad: Float, ms: Long, alphaTo: Float?, end: (() -> Unit)?) {
+    private fun animRect(tl: Float, tr: Float, tb: Float, trad: Float, ms: Long, alphaTo: Float?, damping: Float = 0.74f, end: (() -> Unit)?) {
         anim?.cancel()
         val l0 = sl
         val r0 = sr
@@ -610,14 +723,14 @@ class IslandPanel(private val ui: IslandUi, private var restAlpha: Float) {
         val a0 = root.alpha
         val a = ValueAnimator.ofFloat(0f, 1f)
         a.duration = ms
-        a.interpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+        a.interpolator = Spring(damping)
         a.addUpdateListener {
             val t = it.animatedValue as Float
             sl = l0 + (tl - l0) * t
             sr = r0 + (tr - r0) * t
             sb = b0 + (tb - b0) * t
             srad = rad0 + (trad - rad0) * t
-            if (alphaTo != null) root.alpha = a0 + (alphaTo - a0) * t
+            if (alphaTo != null) root.alpha = (a0 + (alphaTo - a0) * t).coerceIn(0f, 1f)
             root.invalidateOutline()
         }
         if (end != null) {
@@ -644,7 +757,9 @@ fun startPillMove(ctx: Context, wm: WindowManager, v: View, lp: WindowManager.La
     val sw = ctx.resources.displayMetrics.widthPixels
     val pw = ui.dp(ui.look.pillW)
     lp.gravity = Gravity.TOP or Gravity.START
-    lp.x = ui.look.pillLeft(ui.d, sw, pw)
+    val b = ui.dp(PILL_BLEED)
+    lp.x = ui.look.pillLeft(ui.d, sw, pw) - b
+    (v as? PillView)?.moving = true
     runCatching { wm.updateViewLayout(v, lp) }
     v.alpha = 1f
     Toast.makeText(ctx, "Seret pil ke posisi yang diinginkan", Toast.LENGTH_SHORT).show()
@@ -661,14 +776,15 @@ fun startPillMove(ctx: Context, wm: WindowManager, v: View, lp: WindowManager.La
                 oy = lp.y
             }
             MotionEvent.ACTION_MOVE -> {
-                lp.x = (ox + e.rawX - sx).toInt().coerceIn(0, maxOf(0, sw - pw))
-                lp.y = (oy + e.rawY - sy).toInt().coerceAtLeast(0)
+                lp.x = (ox + e.rawX - sx).toInt().coerceIn(-b, maxOf(0, sw - pw) - b)
+                lp.y = (oy + e.rawY - sy).toInt().coerceAtLeast(-b)
                 runCatching { wm.updateViewLayout(v, lp) }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 v.setOnTouchListener(null)
+                (v as? PillView)?.moving = false
                 val base = ui.d / ui.look.scale
-                Prefs(ctx).saveIslandPlacement(((lp.x - (sw - pw) / 2f) / base).toInt(), (lp.y / base).toInt())
+                Prefs(ctx).saveIslandPlacement(((lp.x + b - (sw - pw) / 2f) / base).toInt(), ((lp.y + b) / base).toInt())
                 ui.look = IslandLook.of(Prefs(ctx))
                 val n = pillParams(ui.d, ui.look)
                 lp.gravity = n.gravity
@@ -722,11 +838,30 @@ class Island(
         v.mode = PILL_REC
         v.time = hms(0)
         v.onGear = { tapped() }
+        v.onToggle = { quickToggle() }
+        v.onStop = { quickStop() }
         syncPill()
         v.render()
         v.alpha = if (ui.look.showRec) 1f else 0f // transparan supaya tidak terekam
-        v.setOnClickListener { tapped() } // ketuk pil = jeda lalu buka semua menu
+        v.setOnClickListener { tapped() } // ketuk pil = buka menu, rekaman tetap jalan
         shown = runCatching { wm.addView(v, lp) }.isSuccess
+        v.appear()
+    }
+
+    private fun quickToggle() {
+        if (busy || mp != null) return
+        if (!paused && !ui.look.showRec) return tapped() // pil tidak terlihat: buka menu seperti biasa
+        if (paused) onResume() else onPause()
+    }
+
+    private fun quickStop() {
+        if (busy || mp != null) return
+        if (!paused && !ui.look.showRec) return tapped()
+        val wasRunning = !paused
+        if (wasRunning) onPause() // jeda dulu supaya konfirmasi tidak terekam
+        noAction = { if (wasRunning) onResume() else closePanel(1f) }
+        before = Stage.TOOLS
+        showStage(Stage.CONFIRM, false)
     }
 
     /** Samakan ikon mic dan kamera di pil dengan pengaturan sekarang. */
@@ -738,18 +873,15 @@ class Island(
 
     private fun tapped() {
         if (busy || mp != null) return
-        if (!paused) onPause() // jeda dulu, baru tampilkan apa pun di layar
-        paused = true
-        v.mode = PILL_PAUSED
         v.time = hms(lastSecs)
         syncPill()
         v.render()
-        pillAlpha()
         showStage(Stage.TOOLS, false)
     }
 
     /** Dipanggil servis saat status jeda berubah (dari pulau, tombol notifikasi, dll). */
     fun setPaused(p: Boolean, secs: Int) {
+        val changed = paused != p
         paused = p
         lastSecs = secs
         v.mode = if (p) PILL_PAUSED else PILL_REC
@@ -758,6 +890,8 @@ class Island(
         v.render()
         if (!p) closePanel(if (ui.look.showRec) 1f else 0f)
         pillAlpha()
+        if (changed) v.bump()
+        if (p && mp?.closing == false && stage == Stage.TOOLS) showStage(Stage.TOOLS, true) // segarkan menu
     }
 
     fun setTime(secs: Int) {
@@ -765,8 +899,13 @@ class Island(
         if (!paused) {
             v.time = hms(secs)
             v.updateTime()
+            if (stage == Stage.TOOLS) mp?.setTimeText(panelTime(secs))
         }
     }
+
+    private var panelTime: (Int) -> String = { hms(it) }
+
+    private fun restAlpha() = if (paused || ui.look.showRec) 1f else 0f
 
     private fun pillAlpha() {
         v.alpha = if (paused || ui.look.showRec) 1f else 0f
@@ -778,7 +917,7 @@ class Island(
         val m = mp
         if (m == null) {
             val n = IslandPanel(ui, 1f)
-            n.onOutside = { closePanel(1f) }
+            n.onOutside = { if (stage == Stage.CONFIRM) noAction?.invoke() ?: closePanel(restAlpha()) else closePanel(restAlpha()) }
             n.beforeRemove = { pillAlpha() }
             if (n.open(view, v.buildContent())) mp = n
         } else if (swap) {
@@ -788,7 +927,12 @@ class Island(
         }
     }
 
+    private var noAction: (() -> Unit)? = null
+
     private fun ask() {
+        val wasRunning = !paused
+        noAction = if (wasRunning) ({ onResume() }) else null
+        if (wasRunning) onPause() // jeda selama konfirmasi stop saja
         before = stage
         showStage(Stage.CONFIRM, false)
     }
@@ -796,7 +940,7 @@ class Island(
     private fun build(s: Stage): View = when (s) {
         Stage.BAR -> ui.barPaused(hms(lastSecs), { onResume() }, { ask() }, { showStage(Stage.TOOLS, false) })
         Stage.TOOLS -> toolsView()
-        Stage.CONFIRM -> ui.confirm({ showStage(before, false) }, { closePanel(0f) { onSave() } })
+        Stage.CONFIRM -> ui.confirm({ noAction?.invoke() ?: showStage(before, false) }, { closePanel(0f) { onSave() } })
     }
 
     private fun hint() {
@@ -813,8 +957,13 @@ class Island(
         val tools = mutableListOf<IslandUi.Tool>()
         tools += if (simple) IslandUi.Tool(GlyphView.STOP, "Stop", 0x33FF3B30, UI_RED) { ask() }
         else IslandUi.Tool(GlyphView.STOP, "Stop", soft, UI_RED) { ask() }
-        tools += if (simple) IslandUi.Tool(GlyphView.PLAY, "Lanjut", soft, Color.WHITE) { onResume() }
-        else IslandUi.Tool(GlyphView.PLAY, "Lanjut", soft) { onResume() }
+        val rec = !paused
+        val ppKind = if (rec) GlyphView.PAUSE else GlyphView.PLAY
+        val ppLabel = if (rec) "Jeda" else "Lanjut"
+        val pp = { if (paused) onResume() else onPause() }
+        tools += if (simple) IslandUi.Tool(ppKind, ppLabel, soft, Color.WHITE) { pp() }
+        else IslandUi.Tool(ppKind, ppLabel, soft) { pp() }
+        val tint = if (rec) UI_RED else UI_ORANGE
         if ("mic" in opt) {
             tools += IslandUi.Tool(
                 GlyphView.MIC, "Mic", soft, Color.WHITE, !micOn, if (micOn) "ON" else "OFF", if (micOn) UI_GREEN else ui.muted,
@@ -834,22 +983,19 @@ class Island(
                 if (!a.devAvail) hint() else { onDev(); showStage(Stage.TOOLS, true) }
             }
         }
-        if ("draw" in opt) tools += IslandUi.Tool(GlyphView.BRUSH, "Gambar", soft) { closePanel(1f) { onDraw() } }
+        if ("draw" in opt) tools += IslandUi.Tool(GlyphView.BRUSH, "Gambar", soft) { if (!paused) onPause(); closePanel(1f) { onDraw() } }
         if ("move" in opt) tools += IslandUi.Tool(GlyphView.SHOT, "Pindahkan", soft) { closePanel(1f) { move() } }
         if (simple) {
-            // kotak kanan: wajah (kalau dinyalakan), kalau tidak kotak info, atau kosong
-            val tile: View? = when {
-                ui.look.face -> ui.faceTile()
-                ui.look.tile -> ui.infoTile()
-                else -> null
-            }
-            return ui.simplePanel(
-                UI_ORANGE, ui.shortTime(hms(lastSecs)) + " \u2022 Dijeda", "Reko", tools, tile,
-            ) { closePanel(1f) }
+            panelTime = { ui.shortTime(hms(it)) }
+            val face = if (Prefs(ctx).cam && ui.look.face) ui.faceTile() else null
+            // urutan: Jeda/Lanjut, Stop, lalu sisanya
+            return ui.sidePanel(panelTime(lastSecs), listOf(tools[1], tools[0]) + tools.drop(2), tint, face) { closePanel(restAlpha()) }
         }
-        return ui.toolsPanel(GlyphView.PAUSE, UI_ORANGE, Color.BLACK, "PAUSED", UI_ORANGE, hms(lastSecs), tools) {
-            closePanel(1f)
-        }
+        panelTime = { hms(it) }
+        return ui.toolsPanel(
+            if (rec) GlyphView.VIDEO else GlyphView.PAUSE, tint, if (rec) Color.WHITE else Color.BLACK,
+            if (rec) "REC" else "PAUSED", tint, hms(lastSecs), tools,
+        ) { closePanel(restAlpha()) }
     }
 
     private fun move() {
@@ -903,6 +1049,7 @@ class IdleIsland(private val ctx: Context, private val onAction: (String) -> Uni
         v.alpha = ui.look.alpha
         v.setOnClickListener { openTools() } // ketuk pil = buka semua menu (tombol Rekam ada di dalamnya)
         shown = runCatching { wm.addView(v, lp) }.isSuccess
+        v.appear()
     }
 
     private fun openTools() {
@@ -942,7 +1089,7 @@ class IdleIsland(private val ctx: Context, private val onAction: (String) -> Uni
         if ("off" in opt) tools += IslandUi.Tool(GlyphView.CLOSE, "Tutup", soft, Color.WHITE, false, null, 0, act("off"))
         if (ui.look.style == 0) {
             val tile: View? = if (ui.look.tile) ui.infoTile() else null
-            return ui.simplePanel(UI_YELLOW, "00:00 \u2022 Siap", "Reko", tools, tile) { closePanel() }
+            return ui.sidePanel("00:00", tools, ui.fg, null) { closePanel() }
         }
         return ui.toolsPanel(GlyphView.VIDEO, UI_RED, Color.WHITE, "Siap merekam", ui.fg, null, tools) { closePanel() }
     }

@@ -141,6 +141,7 @@ class Prefs(ctx: Context) {
         "square" -> 8
         else -> camRadius.coerceIn(0, 50)
     }
+        private set
     var islandColorCustom by mutableIntStateOf(sp.getInt("islandColorCustom", 0xFF1E1E1E.toInt()))
         private set
     var islandScaleCustom by mutableIntStateOf(sp.getInt("islandScaleCustom", 100)) // persen, 60..160
