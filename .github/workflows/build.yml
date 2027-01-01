@@ -3,16 +3,28 @@ name: Build APK
 on:
   push:
     branches: [ "**" ]
+    paths-ignore: [ "info.json", "**.md" ]
   pull_request:
   workflow_dispatch:
+    inputs:
+      versi:
+        description: "Versi rilis, mis. 1.6 (kosongkan kalau hanya build)"
+        required: false
+      catatan:
+        description: "Yang baru (pisahkan dengan ;)"
+        required: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    permissions:
+      contents: write
 
     env:
       PROJECT_DIR: RekamLayar-Kotlin/RekamLayar
+      VERSION_CODE: ${{ github.run_number }}
+      VERSION_NAME: ${{ inputs.versi }}
 
     steps:
       - name: Checkout
@@ -62,4 +74,24 @@ jobs:
         with:
           name: RekamLayar-release-apk
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/*.apk
-          if-no-files-found: error 
+          if-no-files-found: error
+
+      # Hanya saat "Run workflow" dengan isian versi: pengguna aplikasi mendapat info pembaruan
+      - name: Terbitkan rilis
+        if: github.event_name == 'workflow_dispatch' && inputs.versi != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSI: ${{ inputs.versi }}
+          CATATAN: ${{ inputs.catatan }}
+        run: |
+          [[ "$VERSI" =~ ^[0-9A-Za-z._-]+$ ]] || { echo "::error::Versi hanya boleh huruf, angka, titik, strip. Contoh: 1.6"; exit 1; }
+          cp "$(ls "$PROJECT_DIR"/app/build/outputs/apk/release/*.apk | head -n 1)" Reko.apk
+          SIDIK=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs Reko.apk | grep -m1 "certificate SHA-256" | awk '{print $NF}')
+          if [ "$SIDIK" != "30dc3c16f2fb759ab9922b81f2e053389143215faa4ec279f997422b51873be2" ]; then
+            echo "::error::Kunci tanda tangan beda dari rilis 1.5, pengguna tidak akan bisa update. Cek secret SIGNING_KEY_BASE64. Sidik sekarang: $SIDIK"
+            exit 1
+          fi
+          jq -n --argjson versionCode "$VERSION_CODE" --arg versionName "$VERSI" --arg catatan "$CATATAN" \
+            --arg apk "https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSI/Reko.apk" \
+            '{versionCode: $versionCode, versionName: $versionName, catatan: $catatan, apk: $apk}' > update.json
+          gh release create "$VERSI" Reko.apk update.json --target "$GITHUB_SHA" --title "Reko $VERSI" --notes "${CATATAN//;/$'\n'}" --latest
