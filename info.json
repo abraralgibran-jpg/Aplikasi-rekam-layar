@@ -1,0 +1,14 @@
+{
+  "saluran": {
+    "link": "https://whatsapp.com/channel/0029VbB3XuUBA1f6O4yacS30",
+    "judul": "Saluran Reko",
+    "pesan": "Ikuti saluran WhatsApp kami untuk kabar terbaru."
+  },
+  "pengumuman": {
+    "judul": "",
+    "pesan": ""
+  },
+  "tautan": [
+    { "nama": "GitHub", "link": "https://github.com/abraralgibran-jpg/Aplikasi-rekam-layar" }
+  ]
+}
