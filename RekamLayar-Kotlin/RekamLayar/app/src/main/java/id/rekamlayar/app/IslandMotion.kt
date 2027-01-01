@@ -81,3 +81,39 @@ fun View.breathe() {
     })
     if (isAttachedToWindow) a.start()
 }
+
+/** Pegas fisik per bingkai: kecepatan terbawa saat tujuan berubah di tengah jalan, tidak ikut skala animator HP. */
+class Springy(var x: Float) {
+    private var v = 0f
+    private var to = x
+    private var k = 0f
+    private var c = 0f
+
+    /** [response] = lama satu ayunan (detik), [damping] < 1 = memantul. */
+    fun aim(target: Float, response: Float, damping: Float) {
+        to = target
+        val w = (2 * Math.PI / response).toFloat()
+        k = w * w
+        c = 2 * damping * w
+    }
+
+    fun step(dt: Float) {
+        var left = dt
+        while (left > 0f) {
+            val h = minOf(left, 0.004f)
+            v += (k * (to - x) - c * v) * h
+            x += v * h
+            left -= h
+        }
+    }
+
+    fun rest(eps: Float) = kotlin.math.abs(to - x) < eps && kotlin.math.abs(v) < eps * 20
+
+    fun set(value: Float) {
+        x = value
+        to = value
+        v = 0f
+    }
+
+    fun snap() = set(to)
+}

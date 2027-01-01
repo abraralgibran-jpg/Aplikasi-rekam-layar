@@ -19,6 +19,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -555,7 +556,57 @@ class IslandPanel(private val ui: IslandUi, private var restAlpha: Float) {
     private var sb = pillH.toFloat()
     private var srad = pillH / 2f
 
-    private var anim: ValueAnimator? = null
+    private val sL = Springy(pl)
+    private val sR = Springy(pl + pillW)
+    private val sB = Springy(pillH.toFloat())
+    private val sC = Springy(0f) // isi: 0 = sebesar pil, 1 = penuh
+    private val sA = Springy(1f)
+    private val springs = listOf(sL, sR, sB, sC, sA)
+    private var frameNs = 0L
+    private var running = false
+    private var onRest: (() -> Unit)? = null
+
+    private val frame = object : Choreographer.FrameCallback {
+        override fun doFrame(now: Long) {
+            if (released) {
+                running = false
+                return
+            }
+            val dt = if (frameNs == 0L) 0.016f else minOf((now - frameNs) / 1e9f, 0.048f)
+            frameNs = now
+            springs.forEach { it.step(dt) }
+            val done = sL.rest(0.7f) && sR.rest(0.7f) && sB.rest(0.7f) && sC.rest(0.01f) && sA.rest(0.01f)
+            if (done) springs.forEach { it.snap() }
+            applySprings()
+            if (done) {
+                running = false
+                val end = onRest
+                onRest = null
+                end?.invoke()
+            } else {
+                Choreographer.getInstance().postFrameCallback(this)
+            }
+        }
+    }
+
+    /** Bentuk, ukuran isi, dan pudarnya digerakkan bersama supaya terasa satu benda. */
+    private fun applySprings() {
+        sl = sL.x
+        sr = sR.x
+        sb = maxOf(1f, sB.x)
+        srad = radFor(sb)
+        root.alpha = sA.x.coerceIn(0f, 1f)
+        val t = sC.x
+        content?.let {
+            it.pivotX = panelW / 2f
+            it.pivotY = 0f
+            it.scaleX = 0.7f + 0.3f * t
+            it.scaleY = 0.7f + 0.3f * t
+            it.alpha = ((t - 0.2f) / 0.6f).coerceIn(0f, 1f)
+        }
+        clone?.alpha = (1f - t * 3f).coerceIn(0f, 1f)
+        redraw()
+    }
     private var content: View? = null
     private var clone: View? = null
 
@@ -668,6 +719,11 @@ class IslandPanel(private val ui: IslandUi, private var restAlpha: Float) {
         root.alpha = restAlpha
         if (look.anim) first.alpha = 0f
         if (runCatching { wm.addView(root, lp) }.isFailure) return false
+        sL.set(sl)
+        sR.set(sr)
+        sB.set(sb)
+        sC.set(0f)
+        sA.set(restAlpha)
         redraw()
         if (look.anim) {
             // animasi dimulai tepat saat bingkai pertama jendela digambar, supaya awalnya tidak "loncat"
@@ -676,9 +732,7 @@ class IslandPanel(private val ui: IslandUi, private var restAlpha: Float) {
                     override fun onPreDraw(): Boolean {
                         root.viewTreeObserver.removeOnPreDrawListener(this)
                         if (!released && !closing) {
-                            animRect(bleed.toFloat(), (bleed + panelW).toFloat(), h, radFor(h), 520L, 1f, end = null)
-                            c.fadeOut()
-                            first.blurIn(70L)
+                            animRect(bleed.toFloat(), (bleed + panelW).toFloat(), h, 1f, 1f)
                         }
                         return true
                     }
@@ -688,6 +742,11 @@ class IslandPanel(private val ui: IslandUi, private var restAlpha: Float) {
             sl = bleed.toFloat(); sr = (bleed + panelW).toFloat(); sb = h; srad = radFor(h)
             root.alpha = 1f
             c.alpha = 0f
+            sL.set(sl)
+            sR.set(sr)
+            sB.set(sb)
+            sC.set(1f)
+            sA.set(1f)
             redraw()
         }
         return true
@@ -702,9 +761,11 @@ class IslandPanel(private val ui: IslandUi, private var restAlpha: Float) {
         place(next)
         shape.addView(next)
         val h = heightOf(next)
-        animRect(bleed.toFloat(), (bleed + panelW).toFloat(), h, radFor(h), 520L, null, end = null)
+        clone?.let { shape.removeView(it) }
+        clone = null
+        sC.set(0f)
         old?.fadeOut { shape.removeView(old) }
-        next.blurIn(70L)
+        animRect(bleed.toFloat(), (bleed + panelW).toFloat(), h, 1f, 1f)
     }
 
     /** Ganti isi dengan isi yang sama bentuknya (mis. saklar mic), tanpa pudar silang supaya tidak berkedip. */
@@ -719,7 +780,8 @@ class IslandPanel(private val ui: IslandUi, private var restAlpha: Float) {
         place(next)
         shape.addView(next)
         val h = heightOf(next)
-        animRect(bleed.toFloat(), (bleed + panelW).toFloat(), h, radFor(h), 520L, null, end = null)
+        applySprings()
+        animRect(bleed.toFloat(), (bleed + panelW).toFloat(), h, 1f, 1f)
     }
 
     /**
@@ -742,9 +804,7 @@ class IslandPanel(private val ui: IslandUi, private var restAlpha: Float) {
             finishCollapse()
             return
         }
-        content?.fadeOut()
-        clone?.blurIn(70L)
-        animRect(pl, pl + pillW, pillH.toFloat(), pillH / 2f, 320L, newRest) { finishCollapse() }
+        animRect(pl, pl + pillW, pillH.toFloat(), 0f, newRest, true) { finishCollapse() }
         root.postDelayed({ finishCollapse() }, 800L) // jaring pengaman bila animasi dibatalkan
     }
 
@@ -762,7 +822,7 @@ class IslandPanel(private val ui: IslandUi, private var restAlpha: Float) {
     fun release() {
         released = true
         endCb = null
-        anim?.cancel()
+        Choreographer.getInstance().removeFrameCallback(frame)
         remove()
     }
 
@@ -770,41 +830,20 @@ class IslandPanel(private val ui: IslandUi, private var restAlpha: Float) {
         runCatching { wm.removeView(root) }
     }
 
-    private fun animRect(tl: Float, tr: Float, tb: Float, trad: Float, ms: Long, alphaTo: Float?, end: (() -> Unit)?) {
-        anim?.cancel()
-        val l0 = sl
-        val r0 = sr
-        val b0 = sb
-        val rad0 = srad
-        val a0 = root.alpha
-        val a = ValueAnimator.ofFloat(0f, 1f)
-        a.duration = ms
-        a.interpolator = Spring(0.74f)
-        a.addUpdateListener {
-            val t = it.animatedValue as Float
-            sl = l0 + (tl - l0) * t
-            sr = r0 + (tr - r0) * t
-            sb = b0 + (tb - b0) * t
-            srad = rad0 + (trad - rad0) * t
-            if (alphaTo != null) root.alpha = (a0 + (alphaTo - a0) * t).coerceIn(0f, 1f)
-            redraw()
+    private fun animRect(tl: Float, tr: Float, tb: Float, body: Float, alphaTo: Float, closingNow: Boolean = false, end: (() -> Unit)? = null) {
+        val damping = if (closingNow) 0.9f else 0.7f
+        // lebar lebih cepat daripada tinggi: bentuknya melar seperti cairan
+        sL.aim(tl, if (closingNow) 0.26f else 0.36f, damping)
+        sR.aim(tr, if (closingNow) 0.26f else 0.36f, damping)
+        sB.aim(tb, if (closingNow) 0.28f else 0.46f, damping)
+        sC.aim(body, if (closingNow) 0.2f else 0.4f, if (closingNow) 1f else 0.78f)
+        sA.aim(alphaTo, 0.25f, 1f)
+        onRest = end
+        if (!running) {
+            running = true
+            frameNs = 0L
+            Choreographer.getInstance().postFrameCallback(frame)
         }
-        if (end != null) {
-            a.addListener(
-                object : AnimatorListenerAdapter() {
-                    private var cancelled = false
-                    override fun onAnimationCancel(animation: Animator) {
-                        cancelled = true
-                    }
-
-                    override fun onAnimationEnd(animation: Animator) {
-                        if (!cancelled) end()
-                    }
-                },
-            )
-        }
-        anim = a
-        a.start()
     }
 }
 

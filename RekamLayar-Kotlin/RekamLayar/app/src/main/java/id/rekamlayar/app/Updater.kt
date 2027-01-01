@@ -24,8 +24,8 @@ data class Link(val name: String, val url: String)
 /** Isi info.json: bisa diubah langsung di GitHub tanpa build ulang. */
 data class Info(
     val channelUrl: String = "https://whatsapp.com/channel/0029VbB3XuUBA1f6O4yacS30",
-    val channelTitle: String = "Saluran Reko",
-    val channelText: String = "Ikuti saluran WhatsApp kami untuk kabar terbaru.",
+    val channelTitle: String = "Ikuti Saluran WhatsApp Kami!",
+    val channelText: String = "Dapatkan update terbaru seputar Reko langsung di WhatsApp!",
     val newsTitle: String = "",
     val newsText: String = "",
     val links: List<Link> = listOf(Link("GitHub", "https://github.com/$REPO")),

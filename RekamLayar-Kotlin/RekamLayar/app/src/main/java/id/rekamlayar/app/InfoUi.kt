@@ -1,5 +1,16 @@
 package id.rekamlayar.app
 
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.animation.core.animateFloatAsState
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -109,12 +120,82 @@ private fun BigButton(text: String, enabled: Boolean = true, onClick: () -> Unit
     }
 }
 
+/** Tombol unduh bergaya sama dengan BigButton; loading mengisi tombolnya. [percent] -1 = belum mengunduh. */
+@Composable
+private fun DownloadButton(percent: Int, label: String, onClick: () -> Unit) {
+    val busy = percent >= 0
+    val fill by animateFloatAsState(if (busy) percent / 100f else 0f, label = "unduh")
+    Box(
+        Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(16.dp))
+            .background(if (busy) Accent.copy(alpha = 0.45f) else Accent).clickable(enabled = !busy, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (busy) Box(Modifier.align(Alignment.CenterStart).fillMaxHeight().fillMaxWidth(fill).background(Accent))
+        val text = when {
+            percent >= 100 -> "Memasang\u2026"
+            busy -> "Mengunduh $percent%"
+            else -> label
+        }
+        Text(text, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+    }
+}
+
 @Composable
 private fun LinkText(text: String, onClick: () -> Unit) {
     Text(
         text, Modifier.fillMaxWidth().clickable(onClick = onClick).padding(10.dp),
         color = pal.mut, textAlign = TextAlign.Center, textDecoration = TextDecoration.Underline,
     )
+}
+
+private val Blue = Color(0xFF3A62CF)
+private val Night = Color(0xFF17203A)
+private val Soft = Color(0xFF5F6580)
+private val Tint = Color(0xFFE3ECFD)
+
+/** Kartu putih sesuai foto referensi: ikon besar dengan percikan di kiri, judul di kanan. */
+@Composable
+private fun PhotoCard(icon: ImageVector, tilt: Float, title: String, subtitle: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Dialog(onDismissRequest = onClose) {
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color.White)) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(116.dp, 124.dp)) {
+                        Box(Modifier.offset((-24).dp, 0.dp).size(124.dp).clip(CircleShape).background(Tint))
+                        Icon(icon, null, Modifier.align(Alignment.Center).size(74.dp).rotate(tilt), tint = Blue)
+                        listOf(Triple(88, 18, -60f), Triple(96, 32, -32f), Triple(99, 48, 0f)).forEach { (x, y, angle) ->
+                            Box(Modifier.offset(x.dp, y.dp).size(15.dp, 5.dp).rotate(angle).clip(CircleShape).background(Blue.copy(alpha = 0.75f)))
+                        }
+                    }
+                    Column(Modifier.weight(1f).padding(top = 40.dp, end = 16.dp, bottom = 8.dp)) {
+                        Text(title, fontSize = 21.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, color = Night)
+                        if (subtitle.isNotBlank()) Text(subtitle, Modifier.padding(top = 6.dp), fontSize = 13.sp, color = Soft)
+                    }
+                }
+                Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(1.dp).background(Tint))
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
+            }
+            IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd)) { Icon(Icons.Outlined.Close, "Tutup", tint = Night) }
+        }
+    }
+}
+
+@Composable
+private fun BlueButton(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Blue).clickable(onClick = onClick).padding(16.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White) }
+}
+
+@Composable
+private fun Feature(icon: ImageVector, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Tint), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = Blue)
+        }
+        Text(text, fontSize = 14.sp, color = Night)
+    }
 }
 
 /** Pop-up saat aplikasi dibuka, satu per satu: versi baru, pengumuman, lalu ajakan ikuti saluran. */
@@ -149,9 +230,9 @@ fun InfoPopups() {
             store.edit().putString("news", news).apply()
             newsClosed = true
         }
-        InfoCard(i.newsTitle.ifBlank { "Pengumuman" }, { newsClosed = true }) {
-            InfoBox { Text(i.newsText, color = pal.fg, fontSize = 14.sp) }
-            BigButton("Mengerti") { done() }
+        PhotoCard(Icons.Filled.Info, 0f, i.newsTitle.ifBlank { "Informasi" }, "", { newsClosed = true }) {
+            Text(i.newsText, color = Soft, fontSize = 15.sp)
+            BlueButton("Mengerti  \u2192") { done() }
         }
     } else if (i.channelUrl.startsWith("https://") && !channelClosed &&
         store.getString("followed", "") != i.channelUrl
@@ -161,13 +242,18 @@ fun InfoPopups() {
             store.edit().putString("followed", i.channelUrl).apply()
             channelClosed = true
         }
-        InfoCard(i.channelTitle, { channelClosed = true }) {
-            InfoBox { Text(i.channelText, color = pal.fg, fontSize = 14.sp) }
-            BigButton("Ikuti saluran") {
+        PhotoCard(Icons.Filled.Campaign, -18f, i.channelTitle, i.channelText, { channelClosed = true }) {
+            Feature(Icons.Filled.Bolt, "Update fitur terbaru lebih cepat")
+            Feature(Icons.Filled.Campaign, "Pengumuman penting langsung ke HP kamu")
+            Feature(Icons.Filled.Star, "Tetap terhubung dengan pengembang")
+            BlueButton("Gabung Saluran Sekarang  \u2192") {
                 done()
                 openLink(ctx, i.channelUrl)
             }
-            LinkText("Sudah ikuti") { done() }
+            Text(
+                "Nanti Saja", Modifier.fillMaxWidth().clickable { channelClosed = true }.padding(8.dp),
+                color = Soft, textAlign = TextAlign.Center, textDecoration = TextDecoration.Underline,
+            )
         }
     }
 }
@@ -239,7 +325,7 @@ private fun UpdateDialog(u: Update, onClose: () -> Unit) {
         }
         if (note.isNotEmpty()) Text(note, fontSize = 13.sp, color = pal.mut)
         val size = if (u.size > 0) " (" + String.format(Locale.US, "%.1f MB", u.size / 1e6) + ")" else ""
-        BigButton(if (busy) "Mengunduh $percent%" else "Unduh & pasang$size", !busy) { start() }
+        DownloadButton(percent, "Unduh & pasang$size") { start() }
         LinkText("Buka di GitHub") {
             openLink(ctx, "https://github.com/abraralgibran-jpg/Aplikasi-rekam-layar/releases/tag/" + u.name)
         }
