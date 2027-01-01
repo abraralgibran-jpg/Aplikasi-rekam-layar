@@ -124,7 +124,7 @@ class Prefs(ctx: Context) {
     var islandPillW by mutableIntStateOf(sp.getInt("islandPillW", 172)) // panjang pil (dp)
     var islandCardW by mutableIntStateOf(sp.getInt("islandCardW", 360)) // lebar kartu (dp)
     var islandFace by mutableStateOf(sp.getBoolean("islandFace", false)) // wajah (kamera depan) di kartu
-    var islandTile by mutableStateOf(sp.getBoolean("islandTile", true)) // kotak info kualitas di kartu
+    var islandTile by mutableStateOf(sp.getBoolean("islandTile", false)) // kotak info kualitas di kartu
     var islandPillTime by mutableStateOf(sp.getBoolean("islandPillTime", true))
     var islandPillMic by mutableStateOf(sp.getBoolean("islandPillMic", true))
     var islandPillCam by mutableStateOf(sp.getBoolean("islandPillCam", true))
@@ -134,6 +134,7 @@ class Prefs(ctx: Context) {
     // ---- Overlay Kamera (facecam)
     var camShape by mutableStateOf(sp.getString("camShape", "circle") ?: "circle") // circle, square, custom
     var camRadius by mutableIntStateOf(sp.getInt("camRadius", 50)) // sudut 0..50 persen (untuk "custom")
+        private set
 
     /** Kelengkungan sudut jendela kamera dalam persen sisi (50 = bulat penuh). */
     val camRadiusPct: Int get() = when (camShape) {
@@ -141,7 +142,6 @@ class Prefs(ctx: Context) {
         "square" -> 8
         else -> camRadius.coerceIn(0, 50)
     }
-        private set
     var islandColorCustom by mutableIntStateOf(sp.getInt("islandColorCustom", 0xFF1E1E1E.toInt()))
         private set
     var islandScaleCustom by mutableIntStateOf(sp.getInt("islandScaleCustom", 100)) // persen, 60..160
@@ -255,10 +255,10 @@ class Prefs(ctx: Context) {
     fun resetIslandFeatures() {
         islandRecBtns = ""; islandIdleBtns = ""
         islandPillTime = true; islandPillMic = true; islandPillCam = true
-        islandFace = false; islandTile = true
+        islandFace = false; islandTile = false
         sp.edit().remove("islandRecBtns").remove("islandIdleBtns").putBoolean("islandPillTime", true)
             .putBoolean("islandPillMic", true).putBoolean("islandPillCam", true)
-            .putBoolean("islandFace", false).putBoolean("islandTile", true).apply()
+            .putBoolean("islandFace", false).putBoolean("islandTile", false).apply()
         islandBump()
     }
 

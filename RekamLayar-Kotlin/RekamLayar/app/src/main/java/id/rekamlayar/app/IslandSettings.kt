@@ -75,7 +75,7 @@ fun IslandSettingsScreen(p: Prefs, onBack: () -> Unit, onBall: (Boolean) -> Unit
         Text("Gaya", Modifier.padding(start = 4.dp, top = 18.dp, bottom = 8.dp), fontSize = 15.sp, color = pal.mut)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             StyleCard(
-                title = "Simpel", sub = "Judul besar dan 4 tombol utama", selected = p.islandStyle == 0,
+                title = "Simpel", sub = "Tombol di kiri, waktu di kanan", selected = p.islandStyle == 0,
                 modifier = Modifier.weight(1f), onClick = { p.saveIslandStyle(0) },
             ) { SimplePreview() }
             StyleCard(
@@ -101,18 +101,18 @@ fun IslandSettingsScreen(p: Prefs, onBack: () -> Unit, onBall: (Boolean) -> Unit
         SwitchRow("Animasi Gerak", "Panel tumbuh dari pil dengan gerakan membal", p.islandAnim) { p.saveIslandAnim(it) }
         SwitchRow(
             "Wajah di Dynamic Island",
-            "Gaya Simpel: kotak kanan kartu menampilkan wajah dari kamera depan (nyalakan Kamera depan di Overlay Kamera). Mati: tampil kotak info",
+            "Gaya Simpel: wajah dari kamera depan tampil di samping waktu (nyalakan Kamera depan di Overlay Kamera)",
             p.islandFace,
         ) { p.saveIslandFace(it) }
         if (!p.islandFace) {
-            SwitchRow("Kotak Info Kualitas", "Kotak kanan kartu Simpel berisi kualitas, mis. 1080p dan 60 FPS", p.islandTile) { p.saveIslandTile(it) }
+            SwitchRow("Info Kualitas", "Tulisan kecil di bawah waktu pada kartu Simpel, mis. 1080p dan 60 FPS", p.islandTile) { p.saveIslandTile(it) }
         }
         SetRow(Icons.Outlined.Tune, "Fitur di Dynamic Island", "Tombol dan isi pil") { onOpen("ifeat") }
 
         SetRow(Icons.Outlined.RestartAlt, "Atur Ulang Tampilan", "") { p.resetIsland() }
 
         Text(
-            "Pil: REC dengan titik kuning saat siap; titik merah, waktu, ikon mic dan kamera saat merekam. Ketuk pil untuk membuka menu, ketuk baris atas menu untuk menutupnya. Saat merekam, rekaman dijeda dulu supaya menu tidak ikut terekam.",
+            "Pil: REC dengan titik kuning saat siap; saat merekam tanpa facecam ada Jeda dan Stop di ujung dan waktu di tengah. Ketuk pil untuk membuka menu, ketuk waktu atau baris atas untuk menutupnya. Rekaman tetap jalan, jadi menu ikut terekam.",
             Modifier.padding(start = 4.dp, top = 16.dp, bottom = 120.dp), fontSize = 13.sp, color = pal.mut,
         )
     }
@@ -154,17 +154,12 @@ private fun StyleCard(
 
 @Composable
 private fun SimplePreview() {
-    Column(Modifier.padding(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFFFA000)))
-            Text("  00:03", fontSize = 9.sp, color = Color(0xFFB0B0B8))
+    Row(Modifier.fillMaxSize().padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        listOf(0xFF3A3A3A, 0xFF5A1D1A, 0xFF3A3A3A, 0xFF3A3A3A).forEach {
+            Box(Modifier.size(18.dp).clip(CircleShape).background(Color(it)))
         }
-        Text("Rekam Layar", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
-        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            listOf(0xFF5A1D1A, 0xFF3A3A3A, 0xFF3A3A3A, 0xFF3A3A3A).forEach {
-                Box(Modifier.size(20.dp).clip(CircleShape).background(Color(it)))
-            }
-        }
+        Box(Modifier.weight(1f))
+        Text("00:03", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFF453A))
     }
 }
 
@@ -216,7 +211,7 @@ fun IslandFeaturesScreen(p: Prefs, onBack: () -> Unit) {
         SwitchRow("Ikon kamera", null, p.islandPillCam) { p.saveIslandPillFlag("cam", it) }
 
         Text(
-            "Tombol saat merekam (Stop dan Lanjut selalu ada)",
+            "Tombol saat merekam (Stop dan Jeda selalu ada)",
             Modifier.padding(start = 4.dp, top = 22.dp, bottom = 4.dp), fontSize = 15.sp, color = pal.mut,
         )
         SwitchRow("Mikrofon", null, "mic" in rec) { p.saveRecOpt("mic", it) }

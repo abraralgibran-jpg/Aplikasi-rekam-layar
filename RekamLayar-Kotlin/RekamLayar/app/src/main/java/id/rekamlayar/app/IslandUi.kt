@@ -75,7 +75,7 @@ class IslandUi(val ctx: Context, val d: Float, var look: IslandLook) {
     val soft: Int get() = if (look.fg == Color.WHITE) 0x33FFFFFF else 0x1F000000
     val line: Int get() = (look.fg and 0x00FFFFFF) or 0x30000000
     val muted: Int get() = (look.fg and 0x00FFFFFF) or 0xB3000000.toInt()
-    val panelW = minOf(ctx.resources.displayMetrics.widthPixels - dp(16), dp(if (look.recOpt.size > 2) maxOf(look.cardW, 400) else look.cardW))
+    val panelW: Int get() = minOf(ctx.resources.displayMetrics.widthPixels - dp(24), dp(look.cardW))
 
     fun dp(x: Int) = (x * d).toInt()
 
@@ -197,6 +197,15 @@ class IslandUi(val ctx: Context, val d: Float, var look: IslandLook) {
                 f.addView(t, FrameLayout.LayoutParams(wrap, wrap, Gravity.CENTER))
             }
             end(glyph(28, GlyphView.STOP, 0x40FF3B30, UI_RED, desc = "Stop", click = onStop), Gravity.END)
+            // ikon status mengikuti pengaturan "Isi pil saat merekam"
+            fun status(kind: Int, off: Boolean, side: Int) {
+                f.addView(glyph(22, kind, Color.TRANSPARENT, fg, off), FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER_VERTICAL or side).apply {
+                    marginStart = dp(36)
+                    marginEnd = dp(36)
+                })
+            }
+            if (look.pillMic) status(GlyphView.MIC, !micOn, Gravity.START)
+            if (look.pillCam) status(GlyphView.VIDEO, true, Gravity.END)
             return f
         }
         r.addView(dotM(9, if (paused) UI_ORANGE else UI_RED, 0, 7))
@@ -230,6 +239,8 @@ class IslandUi(val ctx: Context, val d: Float, var look: IslandLook) {
     }
 
     /** Kotak wajah: cuplikan terbaru dari kamera depan, diperbarui selama kartu terbuka. */
+    fun qualityText(): String = qualityPair().let { "${it.first} \u00b7 ${it.second}" }
+
     fun faceTile(): View = FaceTile(ctx, d, soft)
 
     /**
@@ -265,7 +276,7 @@ class IslandUi(val ctx: Context, val d: Float, var look: IslandLook) {
     }
 
     /** Kartu tanpa facecam ala Timer iOS: semua tombol di kiri, waktu besar di kanan, sisanya kosong. */
-    fun sidePanel(time: String, tools: List<Tool>, color: Int, face: View?, onHead: () -> Unit): View {
+    fun sidePanel(time: String, tools: List<Tool>, color: Int, face: View?, info: String?, onHead: () -> Unit): View {
         val c = card()
         c.setPadding(dp(16), dp(18), dp(20), dp(18))
         val t = text(time, if (time.length > 5) 24f else 32f, color).apply {
@@ -275,7 +286,7 @@ class IslandUi(val ctx: Context, val d: Float, var look: IslandLook) {
         }
         val gap = dp(8)
         // 24dp = ruang kosong minimal antara tombol dan waktu
-        val avail = panelW - dp(36) - t.paint.measureText(time).toInt() - dp(24) - (if (face != null) dp(62) else 0)
+        val avail = panelW - dp(36) - maxOf(t.paint.measureText(time).toInt(), if (info != null) dp(86) else 0) - dp(24) - (if (face != null) dp(62) else 0)
         fun size(k: Int) = minOf(dp(44), (avail - gap * (k - 1)) / k)
         var perRow = tools.size
         if (perRow > 4 || size(perRow) < dp(36)) perRow = (tools.size + 1) / 2 // tumpuk dua baris
@@ -291,7 +302,13 @@ class IslandUi(val ctx: Context, val d: Float, var look: IslandLook) {
         val body = row()
         body.addView(grid)
         body.addView(View(ctx), lp(0, 1, 1f))
-        body.addView(t)
+        val right = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
+        }
+        right.addView(t, lp(wrap, wrap))
+        if (info != null) right.addView(text(info, 11f, muted), lp(wrap, wrap))
+        body.addView(right)
         if (face != null) body.addView(face, lp(dp(52), dp(52), start = dp(10)))
         c.addView(body, lp(match, wrap))
         return c
@@ -989,7 +1006,7 @@ class Island(
             panelTime = { ui.shortTime(hms(it)) }
             val face = if (Prefs(ctx).cam && ui.look.face) ui.faceTile() else null
             // urutan: Jeda/Lanjut, Stop, lalu sisanya
-            return ui.sidePanel(panelTime(lastSecs), listOf(tools[1], tools[0]) + tools.drop(2), tint, face) { closePanel(restAlpha()) }
+            return ui.sidePanel(panelTime(lastSecs), listOf(tools[1], tools[0]) + tools.drop(2), tint, face, if (!ui.look.face && ui.look.tile) ui.qualityText() else null) { closePanel(restAlpha()) }
         }
         panelTime = { hms(it) }
         return ui.toolsPanel(
@@ -1088,8 +1105,7 @@ class IdleIsland(private val ctx: Context, private val onAction: (String) -> Uni
         if ("open" in opt) tools += IslandUi.Tool(GlyphView.APP, "Aplikasi", soft, Color.WHITE, false, null, 0, act("open"))
         if ("off" in opt) tools += IslandUi.Tool(GlyphView.CLOSE, "Tutup", soft, Color.WHITE, false, null, 0, act("off"))
         if (ui.look.style == 0) {
-            val tile: View? = if (ui.look.tile) ui.infoTile() else null
-            return ui.sidePanel("00:00", tools, ui.fg, null) { closePanel() }
+            return ui.sidePanel("00:00", tools, ui.fg, null, if (ui.look.tile) ui.qualityText() else null) { closePanel() }
         }
         return ui.toolsPanel(GlyphView.VIDEO, UI_RED, Color.WHITE, "Siap merekam", ui.fg, null, tools) { closePanel() }
     }

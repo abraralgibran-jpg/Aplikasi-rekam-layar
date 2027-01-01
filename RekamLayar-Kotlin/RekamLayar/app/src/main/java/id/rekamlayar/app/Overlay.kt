@@ -101,7 +101,7 @@ class IslandLook(
         fun of(p: Prefs) = IslandLook(
             p.islandScale, p.islandPos, p.islandTop, p.islandAlpha / 100f,
             p.islandColorInt, p.islandShowRec, p.islandAnim, p.islandX, p.islandStyle,
-            p.islandPillW, p.islandCardW, p.islandFace, p.islandTile,
+            maxOf(p.islandPillW, 120 + (if (p.islandPillMic) 22 else 0) + (if (p.islandPillCam) 22 else 0)), p.islandCardW, p.islandFace, p.islandTile,
             p.islandPillTime, p.islandPillMic, p.islandPillCam, p.recOpt(), p.idleOpt(),
         )
     }
