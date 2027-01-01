@@ -91,7 +91,7 @@ jobs:
             echo "::error::Kunci tanda tangan beda dari rilis 1.5, pengguna tidak akan bisa update. Cek secret SIGNING_KEY_BASE64. Sidik sekarang: $SIDIK"
             exit 1
           fi
-          jq -n --argjson versionCode "$VERSION_CODE" --arg versionName "$VERSI" --arg catatan "$CATATAN" \
+          jq -n --arg tanggal "$(TZ=Asia/Jakarta date +%F)" --argjson ukuran "$(stat -c %s Reko.apk)" --argjson versionCode "$VERSION_CODE" --arg versionName "$VERSI" --arg catatan "$CATATAN" \
             --arg apk "https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSI/Reko.apk" \
-            '{versionCode: $versionCode, versionName: $versionName, catatan: $catatan, apk: $apk}' > update.json
+            '{versionCode: $versionCode, versionName: $versionName, catatan: $catatan, apk: $apk, tanggal: $tanggal, ukuran: $ukuran}' > update.json
           gh release create "$VERSI" Reko.apk update.json --target "$GITHUB_SHA" --title "Reko $VERSI" --notes "${CATATAN//;/$'\n'}" --latest
