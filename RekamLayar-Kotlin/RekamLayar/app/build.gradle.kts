@@ -18,8 +18,9 @@ android {
         applicationId = "id.rekamlayar.app"
         minSdk = 29
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.3"
+        // di GitHub, versionCode = nomor build (selalu naik) supaya pembaruan bisa dideteksi
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
+        versionName = System.getenv("VERSION_NAME")?.ifBlank { null } ?: "1.5"
         // hanya bahasa yang dipakai: buang string terjemahan library lain (APK lebih kecil)
         resourceConfigurations += listOf("id", "en")
     }
