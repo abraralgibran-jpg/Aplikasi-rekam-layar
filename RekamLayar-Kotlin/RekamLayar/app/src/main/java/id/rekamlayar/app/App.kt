@@ -241,4 +241,5 @@ fun App(act: ComponentActivity) {
     }
     if (custom) CustomDialog(p) { custom = false }
     if (help) HelpDialog { help = false }
+    InfoPopups()
 }

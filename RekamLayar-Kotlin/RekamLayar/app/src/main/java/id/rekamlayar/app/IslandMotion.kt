@@ -8,6 +8,7 @@ import android.graphics.Shader
 import android.os.Build
 import android.view.MotionEvent
 import android.view.View
+import android.view.animation.LinearInterpolator
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
@@ -38,6 +39,13 @@ fun View.pressBounce() {
     }
 }
 
+/** Isi lama memudar cepat, tanpa mewarisi jeda/pegas dari animasi sebelumnya. */
+fun View.fadeOut(end: () -> Unit = {}) {
+    animate().cancel()
+    animate().alpha(0f).setStartDelay(0L).setDuration(100L).setInterpolator(LinearInterpolator())
+        .withEndAction { end() }.start()
+}
+
 /** Isi panel muncul dari kabur + sedikit kecil (kabur hanya Android 12+). */
 fun View.blurIn(delay: Long) {
     alpha = 0f
@@ -45,11 +53,14 @@ fun View.blurIn(delay: Long) {
     scaleY = 0.9f
     animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(delay).setDuration(420L).setInterpolator(Spring(0.85f)).start()
     if (Build.VERSION.SDK_INT >= 31) {
-        ValueAnimator.ofFloat(14f, 0f).apply {
+        val max = 12f * resources.displayMetrics.density
+        setRenderEffect(RenderEffect.createBlurEffect(max, max, Shader.TileMode.DECAL))
+        ValueAnimator.ofFloat(0f, 1f).apply {
             startDelay = delay
-            duration = 260L
+            duration = 420L
+            interpolator = Spring(0.85f)
             addUpdateListener {
-                val r = it.animatedValue as Float
+                val r = max * (1f - it.animatedValue as Float)
                 setRenderEffect(if (r > 0.5f) RenderEffect.createBlurEffect(r, r, Shader.TileMode.DECAL) else null)
             }
             start()

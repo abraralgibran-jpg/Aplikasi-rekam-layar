@@ -97,6 +97,7 @@ fun SettingsScreen(
                 fontSize = 14.sp, lineHeight = 22.sp, color = pal.mut,
             )
         }
+        InfoSection()
         Spacer(Modifier.height(LocalNavInset.current))
     }
 }
