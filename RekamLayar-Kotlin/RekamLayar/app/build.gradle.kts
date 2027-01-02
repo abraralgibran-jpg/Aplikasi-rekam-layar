@@ -20,7 +20,7 @@ android {
         targetSdk = 34
         // di GitHub, versionCode = nomor build (selalu naik) supaya pembaruan bisa dideteksi
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = System.getenv("VERSION_NAME")?.ifBlank { null } ?: "1.5"
+        versionName = System.getenv("VERSION_NAME")?.ifBlank { null } ?: "1.6"
         // hanya bahasa yang dipakai: buang string terjemahan library lain (APK lebih kecil)
         resourceConfigurations += listOf("id", "en")
     }
