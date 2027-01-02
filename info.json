@@ -3,10 +3,12 @@
     "link": "https://whatsapp.com/channel/0029VbB3XuUBA1f6O4yacS30",
     "judul": "Saluran Reko",
     "pesan": "Ikuti saluran WhatsApp kami untuk kabar terbaru."
+    "hari" : "2"
   },
   "pengumuman": {
     "judul": "aplikasi rekam layar ganti nama",
     "pesan": "aplikasi rekam layar ganti nama menjadi reko agar lebih mudah di ingat dan di ucapkan"
+    "hari" : "1"
   },
   "tautan": [
     { "nama": "GitHub", "link": "https://github.com/abraralgibran-jpg/Aplikasi-rekam-layar" }
