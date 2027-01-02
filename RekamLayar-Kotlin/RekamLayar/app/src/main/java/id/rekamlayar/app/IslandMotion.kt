@@ -7,6 +7,7 @@ import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
 import android.view.MotionEvent
+import android.view.Choreographer
 import android.view.View
 import android.view.animation.LinearInterpolator
 import kotlin.math.cos
@@ -116,4 +117,55 @@ class Springy(var x: Float) {
     }
 
     fun snap() = set(to)
+}
+
+/** Pegas skala dan pudar untuk satu View. Kecepatannya terbawa saat tujuan berubah, jadi tidak tersentak. */
+class ViewSpring(private val view: View) : Choreographer.FrameCallback {
+    private val x = Springy(1f)
+    private val y = Springy(1f)
+    private val alpha = Springy(1f)
+    private var lastNs = 0L
+    private var running = false
+
+    /** Langsung ke nilai ini tanpa animasi. */
+    fun jump(scaleX: Float, scaleY: Float, opacity: Float) {
+        x.set(scaleX)
+        y.set(scaleY)
+        alpha.set(opacity)
+        apply()
+    }
+
+    fun aim(scaleX: Float, scaleY: Float, response: Float, damping: Float) {
+        x.aim(scaleX, response, damping)
+        y.aim(scaleY, response, damping)
+        alpha.aim(1f, response, 1f)
+        if (!running) {
+            running = true
+            lastNs = 0L
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
+    override fun doFrame(now: Long) {
+        val dt = if (lastNs == 0L) 0.016f else minOf((now - lastNs) / 1e9f, 0.048f)
+        lastNs = now
+        x.step(dt)
+        y.step(dt)
+        alpha.step(dt)
+        running = !(x.rest(0.002f) && y.rest(0.002f) && alpha.rest(0.01f))
+        if (running) {
+            Choreographer.getInstance().postFrameCallback(this)
+        } else {
+            x.snap()
+            y.snap()
+            alpha.snap()
+        }
+        apply()
+    }
+
+    private fun apply() {
+        view.scaleX = x.x
+        view.scaleY = y.x
+        view.alpha = alpha.x.coerceIn(0f, 1f)
+    }
 }

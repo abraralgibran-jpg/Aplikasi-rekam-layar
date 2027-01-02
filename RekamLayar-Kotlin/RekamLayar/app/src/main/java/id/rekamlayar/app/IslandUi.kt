@@ -25,9 +25,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
-import android.view.ViewTreeObserver
 import android.view.WindowManager
-import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -61,6 +59,7 @@ fun pillParams(d: Float, look: IslandLook): WindowManager.LayoutParams = WindowM
     PixelFormat.TRANSLUCENT,
 ).apply {
     gravity = Gravity.TOP or look.side
+    windowAnimations = 0 // semua gerak diatur sendiri per bingkai
     val b = (PILL_BLEED * d).toInt()
     x = look.x(d) - if (look.pos == "left" || look.pos == "right") b else 0
     y = look.y(d) - b
@@ -481,12 +480,26 @@ class PillView(private val ui: IslandUi) : FrameLayout(ui.ctx) {
         addView(body, LayoutParams(ui.dp(ui.look.pillW), ui.dp(PILL_H), Gravity.CENTER))
     }
 
+    private val motion = ViewSpring(body)
+
+    /** Sentuhan di luar jendela saat panel terbuka. */
+    var onOutside: (() -> Unit)? = null
+
+    /** Pil disembunyikan selama panel memakai jendela yang sama. */
+    fun showPill(show: Boolean) {
+        body.visibility = if (show) View.VISIBLE else View.INVISIBLE
+    }
+
     override fun onInterceptTouchEvent(e: MotionEvent) = moving
 
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+            onOutside?.invoke()
+            return false
+        }
         if (ui.look.anim) when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> body.springTo(1.06f, 260L, 0.8f)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> body.springTo(1f)
+            MotionEvent.ACTION_DOWN -> motion.aim(1.06f, 1.06f, 0.22f, 0.8f)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> motion.aim(1f, 1f, 0.28f, 0.55f)
         }
         return super.dispatchTouchEvent(e)
     }
@@ -497,17 +510,15 @@ class PillView(private val ui: IslandUi) : FrameLayout(ui.ctx) {
     /** Muncul dari titik kecil lalu melebar. */
     fun appear() {
         if (!ui.look.anim) return
-        body.scaleX = 0.25f
-        body.scaleY = 0.6f
-        body.alpha = 0f
-        body.animate().scaleX(1f).scaleY(1f).alpha(1f).setStartDelay(0L).setDuration(620L).setInterpolator(Spring(0.66f)).start()
+        motion.jump(0.25f, 0.6f, 0f)
+        motion.aim(1f, 1f, 0.45f, 0.72f)
     }
 
     /** Denyut singkat saat keadaan berubah. */
     fun bump() {
         if (!ui.look.anim) return
-        body.animate().scaleX(1.07f).scaleY(1.1f).setStartDelay(0L).setDuration(110L)
-            .setInterpolator(DecelerateInterpolator()).withEndAction { body.springTo(1f, 480L, 0.5f) }.start()
+        motion.aim(1.07f, 1.1f, 0.2f, 0.7f)
+        postDelayed({ motion.aim(1f, 1f, 0.32f, 0.5f) }, 110L)
     }
 
     /** Salinan isi pil sesuai keadaan sekarang (dipakai panel sebagai pil palsu selama bentuknya kecil). */
@@ -516,22 +527,37 @@ class PillView(private val ui: IslandUi) : FrameLayout(ui.ctx) {
     fun render() {
         body.removeAllViews()
         body.addView(ui.pillContent(mode, time, { onGear() }, micOn, camOn, onToggle, onStop))
-        if (mode == PILL_PAUSED && !camOn && ui.look.anim) findViewWithTag<View>("time")?.breathe()
+        if (mode == PILL_PAUSED && !camOn && ui.look.anim) body.findViewWithTag<View>("time")?.breathe()
     }
 
     /** Ganti hanya teks waktu, tanpa membangun ulang isi pil, supaya tidak berkedip tiap detik. */
     fun updateTime() {
-        val t = findViewWithTag<TextView>("time") ?: return
+        val t = body.findViewWithTag<TextView>("time") ?: return
         t.text = ui.shortTime(time)
     }
 }
 
 /**
- * Panel pulau: SATU jendela berukuran tetap. Bentuk yang terlihat dipotong oleh outline yang dianimasikan, dari persegi
- * sebesar pil ke bentuk isi (bar, panel alat, konfirmasi, ringkasan), dan antar isi. Pil di bawahnya ditutup persis,
- * jadi tidak ada kedip. Isi diganti dengan pudar silang, tinggi bentuk ikut beranimasi.
+ * Panel pulau. Memakai JENDELA YANG SAMA dengan pil: jendela diperbesar dulu, lalu bentuk dan isinya digerakkan
+ * pegas per bingkai dari ukuran pil ke ukuran isi. Saat menutup, jendela dikecilkan lagi setelah bentuk kembali.
  */
-class IslandPanel(private val ui: IslandUi, private var restAlpha: Float) {
+class IslandPanel(
+    private val ui: IslandUi,
+    private var restAlpha: Float,
+    private val host: PillView,
+    private val hostParams: WindowManager.LayoutParams,
+) {
+    private companion object {
+        // "W/H" = lama satu ayunan (detik) untuk lebar/tinggi; redaman < 1 berarti sedikit memantul
+        const val OPEN_W = 0.40f
+        const val OPEN_H = 0.46f
+        const val OPEN_DAMPING = 0.8f
+        const val CLOSE_W = 0.32f // menutup harus nyaris selesai dalam 350 ms, sebelum rekaman lanjut
+        const val CLOSE_H = 0.34f
+        const val CLOSE_DAMPING = 0.92f
+        const val FADE = 0.25f
+    }
+
     private val ctx = ui.ctx
     private val look = ui.look
     private val d = ui.d
@@ -589,22 +615,30 @@ class IslandPanel(private val ui: IslandUi, private var restAlpha: Float) {
         }
     }
 
-    /** Bentuk, ukuran isi, dan pudarnya digerakkan bersama supaya terasa satu benda. */
+    /** Bentuk dan isi digerakkan dari sumber yang sama: isi ikut selebar bentuk, jadi terasa satu benda. */
     private fun applySprings() {
         sl = sL.x
         sr = sR.x
         sb = maxOf(1f, sB.x)
         srad = radFor(sb)
         root.alpha = sA.x.coerceIn(0f, 1f)
+        val center = (sl + sr) / 2f
+        val ratio = ((sr - sl) / panelW).coerceIn(0f, 1.04f)
+        val grown = ((sr - sl - pillW) / maxOf(1, panelW - pillW)).coerceIn(0f, 1f)
         val t = sC.x
         content?.let {
             it.pivotX = panelW / 2f
             it.pivotY = 0f
-            it.scaleX = 0.7f + 0.3f * t
-            it.scaleY = 0.7f + 0.3f * t
-            it.alpha = ((t - 0.2f) / 0.6f).coerceIn(0f, 1f)
+            val scale = ratio * (0.94f + 0.06f * t)
+            it.scaleX = scale
+            it.scaleY = scale
+            it.translationX = center - (bleed + panelW / 2f)
+            it.alpha = ((minOf(t, grown) - 0.25f) / 0.5f).coerceIn(0f, 1f)
         }
-        clone?.alpha = (1f - t * 3f).coerceIn(0f, 1f)
+        clone?.let {
+            it.translationX = center - (pl + pillW / 2f)
+            it.alpha = (1f - grown * 3f).coerceIn(0f, 1f)
+        }
         redraw()
     }
     private var content: View? = null
@@ -618,7 +652,7 @@ class IslandPanel(private val ui: IslandUi, private var restAlpha: Float) {
         private set
     var onOutside: () -> Unit = {}
 
-    /** Dipanggil tepat sebelum jendela panel dilepas: pulihkan pil di bawahnya dulu supaya tidak ada celah kosong. */
+    /** Dipanggil tepat sebelum panel dilepas: atur ulang transparansi pil. */
     var beforeRemove: () -> Unit = {}
     private var released = false
     private var endCb: (() -> Unit)? = null
@@ -703,41 +737,34 @@ class IslandPanel(private val ui: IslandUi, private var restAlpha: Float) {
         content = first
         place(first)
         shape.addView(first)
-        val lp = WindowManager.LayoutParams(
-            panelW + 2 * bleed, maxH + bleed,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
+        val big = WindowManager.LayoutParams().apply {
+            copyFrom(hostParams)
+            width = panelW + 2 * bleed
+            height = maxH + bleed
             gravity = Gravity.TOP or Gravity.START
             x = panelLeft - bleed
             y = look.y(d)
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
         }
         val h = heightOf(first)
         root.alpha = restAlpha
         if (look.anim) first.alpha = 0f
-        if (runCatching { wm.addView(root, lp) }.isFailure) return false
         sL.set(sl)
         sR.set(sr)
         sB.set(sb)
         sC.set(0f)
         sA.set(restAlpha)
+        host.showPill(false)
+        host.alpha = 1f
+        host.onOutside = { onOutside() }
+        host.addView(root, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        if (runCatching { wm.updateViewLayout(host, big) }.isFailure) {
+            detach()
+            return false
+        }
         redraw()
         if (look.anim) {
-            // animasi dimulai tepat saat bingkai pertama jendela digambar, supaya awalnya tidak "loncat"
-            root.viewTreeObserver.addOnPreDrawListener(
-                object : ViewTreeObserver.OnPreDrawListener {
-                    override fun onPreDraw(): Boolean {
-                        root.viewTreeObserver.removeOnPreDrawListener(this)
-                        if (!released && !closing) {
-                            animRect(bleed.toFloat(), (bleed + panelW).toFloat(), h, 1f, 1f)
-                        }
-                        return true
-                    }
-                },
-            )
+            startAfterResize(h)
         } else {
             sl = bleed.toFloat(); sr = (bleed + panelW).toFloat(); sb = h; srad = radFor(h)
             root.alpha = 1f
@@ -750,6 +777,20 @@ class IslandPanel(private val ui: IslandUi, private var restAlpha: Float) {
             redraw()
         }
         return true
+    }
+
+    /** Mulai bergerak setelah jendela yang diperbesar benar-benar tergambar, supaya awalnya tidak loncat. */
+    private fun startAfterResize(h: Float) {
+        var started = false
+        val start = Runnable {
+            if (!started && !released && !closing) {
+                started = true
+                animRect(bleed.toFloat(), (bleed + panelW).toFloat(), h, 1f, 1f)
+            }
+        }
+        root.viewTreeObserver.registerFrameCommitCallback(start)
+        root.invalidate()
+        root.postDelayed(start, 120L) // jaring pengaman bila bingkai tidak dilaporkan
     }
 
     /** Pindah ke isi lain (mis. bar ke panel alat) dengan pudar silang; bentuk ikut berubah tinggi. */
@@ -808,36 +849,38 @@ class IslandPanel(private val ui: IslandUi, private var restAlpha: Float) {
         root.postDelayed({ finishCollapse() }, 800L) // jaring pengaman bila animasi dibatalkan
     }
 
-    /** Hanya berjalan sekali: pulihkan pil di bawah, lalu lepas jendela panel di bingkai berikutnya. */
+    /** Hanya berjalan sekali: kembalikan jendela ke ukuran pil, lalu panggil [endCb]. */
     private fun finishCollapse() {
         val cb = endCb ?: return
         endCb = null
         beforeRemove()
-        root.post {
-            if (!released) remove()
-            cb()
-        }
+        if (!released) detach()
+        cb()
     }
 
     fun release() {
         released = true
         endCb = null
         Choreographer.getInstance().removeFrameCallback(frame)
-        remove()
+        detach()
     }
 
-    private fun remove() {
-        runCatching { wm.removeView(root) }
+    private fun detach() {
+        if (root.parent !== host) return
+        host.removeView(root)
+        host.showPill(true)
+        host.onOutside = null
+        runCatching { wm.updateViewLayout(host, hostParams) }
     }
 
     private fun animRect(tl: Float, tr: Float, tb: Float, body: Float, alphaTo: Float, closingNow: Boolean = false, end: (() -> Unit)? = null) {
-        val damping = if (closingNow) 0.9f else 0.7f
+        val damping = if (closingNow) CLOSE_DAMPING else OPEN_DAMPING
         // lebar lebih cepat daripada tinggi: bentuknya melar seperti cairan
-        sL.aim(tl, if (closingNow) 0.26f else 0.36f, damping)
-        sR.aim(tr, if (closingNow) 0.26f else 0.36f, damping)
-        sB.aim(tb, if (closingNow) 0.28f else 0.46f, damping)
+        sL.aim(tl, if (closingNow) CLOSE_W else OPEN_W, damping)
+        sR.aim(tr, if (closingNow) CLOSE_W else OPEN_W, damping)
+        sB.aim(tb, if (closingNow) CLOSE_H else OPEN_H, damping)
         sC.aim(body, if (closingNow) 0.2f else 0.4f, if (closingNow) 1f else 0.78f)
-        sA.aim(alphaTo, 0.25f, 1f)
+        sA.aim(alphaTo, FADE, 1f)
         onRest = end
         if (!running) {
             running = true
@@ -1008,7 +1051,7 @@ class Island(
     private fun restAlpha() = if (paused || ui.look.showRec) 1f else 0f
 
     private fun pillAlpha() {
-        if (mp?.closing != true) v.alpha = restAlpha() // selama menutup, pil disembunyikan di bawah panel
+        if (mp == null) v.alpha = restAlpha() // selama panel terbuka, jendela yang sama harus terlihat
     }
 
     private fun showStage(s: Stage, swap: Boolean) {
@@ -1016,7 +1059,7 @@ class Island(
         val view = build(s)
         val m = mp
         if (m == null) {
-            val n = IslandPanel(ui, 1f)
+            val n = IslandPanel(ui, 1f, v, lp)
             n.onOutside = { if (stage == Stage.CONFIRM) noAction?.invoke() ?: closePanel(restAlpha()) else closePanel(restAlpha()) }
             if (n.open(view, v.buildContent(), v.pressScale)) mp = n
         } else if (swap) {
@@ -1109,8 +1152,7 @@ class Island(
             return
         }
         val fade = rest == 0f
-        v.alpha = 0f // supaya pantulan pegas saat mengecil terlihat
-        m.beforeRemove = { if (!fade) v.alpha = restAlpha() }
+        m.beforeRemove = { v.alpha = if (fade) 0f else restAlpha() }
         m.collapse(rest, v.buildContent()) {
             if (mp === m) mp = null
             if (!fade) pillAlpha()
@@ -1157,12 +1199,11 @@ class IdleIsland(private val ctx: Context, private val onAction: (String) -> Uni
 
     private fun openTools() {
         if (mp != null) return
-        val n = IslandPanel(ui, ui.look.alpha)
+        val n = IslandPanel(ui, ui.look.alpha, v, lp)
         n.onOutside = { closePanel() }
         n.beforeRemove = { v.alpha = ui.look.alpha }
         if (n.open(toolsView(), v.buildContent(), v.pressScale)) {
             mp = n
-            if (ui.look.alpha < 1f) v.alpha = 0f // hindari dua lapis tembus pandang saat panel menutupi pil
         }
     }
 
@@ -1231,12 +1272,11 @@ class IdleIsland(private val ctx: Context, private val onAction: (String) -> Uni
         )
         val m = mp
         if (m == null) {
-            val n = IslandPanel(ui, ui.look.alpha)
+            val n = IslandPanel(ui, ui.look.alpha, v, lp)
             n.onOutside = { closePanel() }
             n.beforeRemove = { v.alpha = ui.look.alpha }
             if (n.open(view, v.buildContent())) {
                 mp = n
-                if (ui.look.alpha < 1f) v.alpha = 0f
             }
         } else {
             m.go(view)
@@ -1251,7 +1291,6 @@ class IdleIsland(private val ctx: Context, private val onAction: (String) -> Uni
             then()
             return
         }
-        v.alpha = 0f
         m.collapse(ui.look.alpha, v.buildContent()) {
             if (mp === m) mp = null
             v.alpha = ui.look.alpha
