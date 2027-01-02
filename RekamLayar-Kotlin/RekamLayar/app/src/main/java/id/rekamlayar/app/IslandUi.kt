@@ -64,6 +64,7 @@ fun pillParams(d: Float, look: IslandLook): WindowManager.LayoutParams = WindowM
     x = look.x(d) - if (look.pos == "left" || look.pos == "right") b else 0
     y = look.y(d) - b
     layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+    noSystemMove()
 }
 
 /** Pembangun tampilan pulau: pil, bar jeda, panel alat, konfirmasi, dan ringkasan simpan (sesuai desain). */
@@ -745,7 +746,11 @@ class IslandPanel(
             x = panelLeft - bleed
             y = look.y(d)
             flags = flags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+            noSystemMove()
+            fastRefresh(ctx)
         }
+        shape.highFrameRate()
+        first.highFrameRate()
         val h = heightOf(first)
         root.alpha = restAlpha
         if (look.anim) first.alpha = 0f

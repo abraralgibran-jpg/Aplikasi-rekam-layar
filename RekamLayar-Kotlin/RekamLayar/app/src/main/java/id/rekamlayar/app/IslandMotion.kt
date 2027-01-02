@@ -1,5 +1,9 @@
 package id.rekamlayar.app
 
+import android.view.WindowManager
+import android.view.Display
+import android.hardware.display.DisplayManager
+import android.content.Context
 import android.animation.ObjectAnimator
 import android.animation.TimeInterpolator
 import android.animation.ValueAnimator
@@ -121,6 +125,10 @@ class Springy(var x: Float) {
 
 /** Pegas skala dan pudar untuk satu View. Kecepatannya terbawa saat tujuan berubah, jadi tidak tersentak. */
 class ViewSpring(private val view: View) : Choreographer.FrameCallback {
+    init {
+        view.highFrameRate()
+    }
+
     private val x = Springy(1f)
     private val y = Springy(1f)
     private val alpha = Springy(1f)
@@ -168,4 +176,24 @@ class ViewSpring(private val view: View) : Choreographer.FrameCallback {
         view.scaleY = y.x
         view.alpha = alpha.x.coerceIn(0f, 1f)
     }
+}
+
+/**
+ * HP baru (Android 14/15): matikan animasi geser bawaan sistem saat jendela overlay diubah ukurannya,
+ * karena itu bertabrakan dengan pegas kita dan terasa kaku.
+ */
+fun WindowManager.LayoutParams.noSystemMove(): WindowManager.LayoutParams {
+    if (Build.VERSION.SDK_INT >= 34) setCanPlayMoveAnimation(false)
+    return this
+}
+
+/** Minta layar 90/120 Hz selama menu terbuka. */
+fun WindowManager.LayoutParams.fastRefresh(ctx: Context) {
+    val display = ctx.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
+    preferredRefreshRate = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 0f
+}
+
+/** Android 15: tanpa ini jendela kecil bisa diberi frame rate rendah. */
+fun View.highFrameRate() {
+    if (Build.VERSION.SDK_INT >= 35) requestedFrameRate = View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
 }
