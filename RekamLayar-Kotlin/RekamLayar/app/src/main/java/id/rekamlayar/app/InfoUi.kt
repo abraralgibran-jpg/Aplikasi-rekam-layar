@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -46,6 +47,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -77,12 +79,19 @@ private fun openLink(ctx: Context, url: String) {
         .onFailure { toast(ctx, "Tautan tidak bisa dibuka") }
 }
 
+// Ukuran pop-up: di tengah layar, tidak lebih lebar dari ini, dan selalu berjarak dari tepi.
+private val PopupMaxWidth = 320.dp
+private val PopupMargin = 24.dp
+private val PopupProperties = DialogProperties(usePlatformDefaultWidth = false)
+
+private fun Modifier.popupFrame() = padding(PopupMargin).widthIn(max = PopupMaxWidth).fillMaxWidth()
+
 /** Kartu pop-up: judul dan tombol tutup, garis, lalu isi. */
 @Composable
 private fun InfoCard(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(24.dp)
-    Dialog(onDismissRequest = onClose) {
-        Column(Modifier.fillMaxWidth().clip(shape).background(pal.card).border(1.dp, pal.line, shape)) {
+    Dialog(onDismissRequest = onClose, properties = PopupProperties) {
+        Column(Modifier.popupFrame().clip(shape).background(pal.card).border(1.dp, pal.line, shape)) {
             Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = pal.fg)
                 IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "Tutup", tint = pal.fg) }
@@ -156,8 +165,8 @@ private val Tint = Color(0xFFE3ECFD)
 /** Kartu putih sesuai foto referensi: ikon besar dengan percikan di kiri, judul di kanan. */
 @Composable
 private fun PhotoCard(icon: ImageVector, tilt: Float, title: String, subtitle: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    Dialog(onDismissRequest = onClose) {
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color.White)) {
+    Dialog(onDismissRequest = onClose, properties = PopupProperties) {
+        Box(Modifier.popupFrame().clip(RoundedCornerShape(28.dp)).background(Color.White)) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(116.dp, 124.dp)) {
@@ -225,12 +234,20 @@ fun InfoPopups() {
     val i = info ?: return
     val news = i.newsTitle + "\n" + i.newsText
 
-    if (i.newsText.isNotBlank() && !newsClosed && store.getString("news", "") != news) {
+    // dihitung per hari; pesan baru atau hari baru mulai dari nol lagi
+    val today = LocalDate.now().toString()
+    val shown = if (store.getString("newsDay", "") == today && store.getString("news", "") == news) {
+        store.getInt("newsCount", 0)
+    } else {
+        0
+    }
+
+    if (i.newsText.isNotBlank() && !newsClosed && shown < i.newsPerDay) {
         val done = {
-            store.edit().putString("news", news).apply()
+            store.edit().putString("news", news).putString("newsDay", today).putInt("newsCount", shown + 1).apply()
             newsClosed = true
         }
-        PhotoCard(Icons.Filled.Info, 0f, i.newsTitle.ifBlank { "Informasi" }, "", { newsClosed = true }) {
+        PhotoCard(Icons.Filled.Info, 0f, i.newsTitle.ifBlank { "Informasi" }, "", { done() }) {
             Text(i.newsText, color = Soft, fontSize = 15.sp)
             BlueButton("Mengerti  \u2192") { done() }
         }

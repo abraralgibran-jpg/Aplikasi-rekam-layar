@@ -28,6 +28,7 @@ data class Info(
     val channelText: String = "Dapatkan update terbaru seputar Reko langsung di WhatsApp!",
     val newsTitle: String = "",
     val newsText: String = "",
+    val newsPerDay: Int = 3, // "sehari" di info.json, 1..3
     val links: List<Link> = listOf(Link("GitHub", "https://github.com/$REPO")),
 )
 
@@ -85,6 +86,7 @@ object Updater {
             channelText = s?.optString("pesan", d.channelText) ?: d.channelText,
             newsTitle = n?.optString("judul") ?: "",
             newsText = n?.optString("pesan") ?: "",
+            newsPerDay = (n?.optInt("sehari", 3) ?: 3).coerceIn(1, 3),
             links = links,
         )
     }
